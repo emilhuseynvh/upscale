@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  jobs      Job[]
+
+  @@map("users")
+}
+
+enum JobStatus {
+  PENDING
+  DOWNLOADING
+  ANALYZING
+  EXTRACTING
+  UPSCALING
+  ENCODING
+  UPLOADING
+  COMPLETED
+  FAILED
+}
+
+model Job {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status          JobStatus @default(PENDING)
+  progress        Float     @default(0)
+  progressMessage String?
+  inputKey        String
+  outputKey       String?
+  inputFilename   String
+  inputSize       BigInt
+  inputWidth      Int?
+  inputHeight     Int?
+  outputWidth     Int?
+  outputHeight    Int?
+  outputSize      BigInt?
+  duration        Float?
+  fps             Float?
+  errorMessage    String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("jobs")
+}
