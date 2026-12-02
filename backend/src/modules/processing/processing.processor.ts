@@ -34,7 +34,8 @@ export class ProcessingProcessor extends WorkerHost {
     const channel = `job:${jobId}:progress`;
     await this.subscriber.subscribe(channel);
 
-    this.subscriber.on('message', async (_ch: string, message: string) => {
+    const onMessage = async (ch: string, message: string) => {
+      if (ch !== channel) return;
       try {
         const data = JSON.parse(message);
         const statusMap: Record<string, string> = {
@@ -53,7 +54,13 @@ export class ProcessingProcessor extends WorkerHost {
       } catch (e) {
         this.logger.error(`Progress parse error: ${e}`);
       }
-    });
+    };
+    this.subscriber.on('message', onMessage);
+
+    const cleanup = () => {
+      this.subscriber.off('message', onMessage);
+      this.subscriber.unsubscribe(channel);
+    };
 
     return new Promise<void>((resolve, reject) => {
       const checkInterval = setInterval(async () => {
@@ -61,7 +68,8 @@ export class ProcessingProcessor extends WorkerHost {
         if (!raw) return;
 
         clearInterval(checkInterval);
-        this.subscriber.unsubscribe(channel);
+        clearTimeout(timeout);
+        cleanup();
 
         const result = JSON.parse(raw);
         if (result.status === 'completed') {
@@ -73,12 +81,12 @@ export class ProcessingProcessor extends WorkerHost {
         }
       }, 2000);
 
-      setTimeout(() => {
+      const timeout = setTimeout(() => {
         clearInterval(checkInterval);
-        this.subscriber.unsubscribe(channel);
-        this.jobsService.fail(jobId, 'Job timed out after 2 hours');
+        cleanup();
+        this.jobsService.fail(jobId, 'Job timed out after 6 hours');
         reject(new Error('Timeout'));
-      }, 2 * 60 * 60 * 1000);
+      }, 6 * 60 * 60 * 1000);
     });
   }
 }

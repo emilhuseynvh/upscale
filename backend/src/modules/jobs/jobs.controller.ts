@@ -1,8 +1,18 @@
-import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { JobsService } from './jobs.service';
-import { CreateJobDto } from './dto/create-job.dto';
+import { CreateJobDto, ClientProgressDto } from './dto/create-job.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('jobs')
@@ -28,5 +38,27 @@ export class JobsController {
   @ApiOperation({ summary: 'Get job details and progress' })
   findOne(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.jobs.findOne(id, userId);
+  }
+
+  @Post(':id/progress')
+  @ApiOperation({ summary: 'Report progress of a browser-side job' })
+  progress(
+    @Param('id') id: string,
+    @Body() dto: ClientProgressDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.jobs.clientProgress(id, userId, dto);
+  }
+
+  @Post(':id/result')
+  @ApiOperation({ summary: 'Upload the browser-upscaled video; server adds original audio' })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('video', { limits: { fileSize: 4 * 1024 * 1024 * 1024 } }))
+  result(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.jobs.saveClientResult(id, userId, file);
   }
 }

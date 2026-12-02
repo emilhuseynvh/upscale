@@ -28,7 +28,7 @@ export class UploadController {
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser('id') userId: string,
   ) {
-    const { key, size } = await this.uploadService.uploadToStorage(file, userId);
-    return { inputKey: key, inputSize: size, inputFilename: file.originalname };
+    const { key, size, meta } = await this.uploadService.uploadToStorage(file, userId);
+    return { inputKey: key, inputSize: size, inputFilename: file.originalname, meta };
   }
 }

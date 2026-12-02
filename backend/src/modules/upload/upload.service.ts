@@ -3,6 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { v4 as uuid } from 'uuid';
 import { createS3Client } from '../../config/storage.config';
+import * as fs from 'fs';
+import * as path from 'path';
+import { probeVideo, VideoMeta } from '../../common/video-probe';
 
 const ALLOWED_MIMETYPES = [
   'video/mp4',
@@ -19,10 +22,14 @@ const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
 export class UploadService {
   private s3;
   private bucket: string;
+  private useLocal: boolean;
+  private localDir: string;
 
   constructor(private config: ConfigService) {
     this.s3 = createS3Client(config);
     this.bucket = config.get('S3_BUCKET', 'upscale-videos');
+    this.useLocal = !config.get('S3_ENDPOINT');
+    this.localDir = config.get('UPLOAD_DIR', '/opt/upscale/uploads');
   }
 
   validateFile(file: Express.Multer.File) {
@@ -41,21 +48,33 @@ export class UploadService {
   async uploadToStorage(
     file: Express.Multer.File,
     userId: string,
-  ): Promise<{ key: string; size: number }> {
+  ): Promise<{ key: string; size: number; meta: VideoMeta | null }> {
     this.validateFile(file);
 
-    const ext = file.originalname.split('.').pop() || 'mp4';
+    const ext = (file.originalname.split('.').pop() || 'mp4').replace(/[^a-zA-Z0-9]/g, '').slice(0, 5) || 'mp4';
     const key = `input/${userId}/${uuid()}.${ext}`;
 
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-      }),
-    );
+    if (this.useLocal) {
+      const fullPath = path.join(this.localDir, key);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, file.buffer);
+      const meta = await probeVideo(fullPath).catch(() => null);
+      if (!meta) {
+        fs.rmSync(fullPath, { force: true });
+        throw new BadRequestException('Could not read video file');
+      }
+      return { key, size: file.size, meta };
+    } else {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: file.buffer,
+          ContentType: file.mimetype,
+        }),
+      );
+    }
 
-    return { key, size: file.size };
+    return { key, size: file.size, meta: null };
   }
 }
