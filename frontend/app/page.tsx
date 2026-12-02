@@ -307,18 +307,18 @@ export default function Home() {
     ...(token ? [{ label: t.navVideos, href: "#videos" }] : []),
     { label: t.navPrice, href: "#offer" },
   ];
-  const features: [LucideIcon, string, string, string][] = [
-    [Timer, "bg-sun", t.feat1, t.feat1d],
-    [Smartphone, "bg-sky", t.feat2, t.feat2d],
-    [MonitorPlay, "bg-iris", t.feat3, t.feat3d],
-    [Sun, "bg-ember", t.feat4, t.feat4d],
-    [Wand, "bg-rose", t.feat5, t.feat5d],
-    [AudioLines, "bg-ok", t.feat6, t.feat6d],
+  const features: [LucideIcon, string, string][] = [
+    [Timer, t.feat1, t.feat1d],
+    [Smartphone, t.feat2, t.feat2d],
+    [MonitorPlay, t.feat3, t.feat3d],
+    [Sun, t.feat4, t.feat4d],
+    [Wand, t.feat5, t.feat5d],
+    [AudioLines, t.feat6, t.feat6d],
   ];
   const examples = [
-    { id: "city", title: t.ex1, desc: t.ex1d, tint: "from-[#1c2a5a]" },
-    { id: "flower", title: t.ex2, desc: t.ex2d, tint: "from-[#4a1f5c]" },
-    { id: "style", title: t.ex3, desc: t.ex3d, tint: "from-[#5a3a12]" },
+    { id: "city", title: t.ex1, desc: t.ex1d },
+    { id: "flower", title: t.ex2, desc: t.ex2d },
+    { id: "style", title: t.ex3, desc: t.ex3d },
   ];
 
   const buyButton = (className: string) => (
@@ -329,79 +329,73 @@ export default function Home() {
 
   return (
     <div className="min-h-dvh" id="top">
-      <header className="sticky top-0 z-40 bg-canvas/80 backdrop-blur-md border-b border-line">
-        <div className="max-w-[1180px] mx-auto px-4 md:px-8 h-14 flex items-center gap-6">
+      <header className="sticky top-0 z-40 bg-canvas/90 backdrop-blur-md border-b border-line">
+        <div className="max-w-[1180px] mx-auto px-4 md:px-8 h-16 flex items-center gap-6">
           <a href="#top" aria-label="Miqyas"><Logo /></a>
           <nav className="hidden md:flex items-center gap-1 text-sm">
             {nav.map((n) => (
-              <a key={n.href} href={n.href} className="px-3 h-8 inline-flex items-center rounded-full text-dim hover:text-fg hover:bg-raised transition-colors">{n.label}</a>
+              <a key={n.href} href={n.href} className="px-3 h-9 inline-flex items-center rounded-full font-semibold text-accent hover:bg-raised transition-colors">{n.label}</a>
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2">
             {token && billing?.enabled && <span className="hidden sm:inline text-sm text-dim tabular-nums mr-1">{t.balance(billing.credits)}</span>}
             <LangToggle lang={lang} onChange={changeLang} />
             {token ? (
-              <a href="#offer" className="btn btn-primary h-8 px-3.5 text-xs hidden sm:inline-flex">-{off}%</a>
+              <a href="#offer" className="btn btn-primary h-9 px-4 text-xs hidden sm:inline-flex">-{off}%</a>
             ) : (
               <>
-                <button onClick={() => goAuth("login")} className="btn btn-quiet h-8 px-3.5 text-xs hidden sm:inline-flex">{t.login}</button>
-                <button onClick={() => goAuth("register")} className="btn btn-primary h-8 px-3.5 text-xs">{t.register}</button>
+                <button onClick={() => goAuth("login")} className="btn btn-quiet h-9 px-4 text-xs hidden sm:inline-flex">{t.login}</button>
+                <button onClick={() => goAuth("register")} className="btn btn-primary h-9 px-4 text-xs">{t.register}</button>
               </>
             )}
-            {token && <button onClick={logout} aria-label={t.logout} title={t.logout} className="btn h-8 w-8 px-0 text-dim hover:text-fg hover:bg-raised"><LogOut size={16} /></button>}
+            {token && <button onClick={logout} aria-label={t.logout} title={t.logout} className="btn h-9 w-9 px-0 text-dim hover:text-primary hover:bg-raised"><LogOut size={16} /></button>}
           </div>
         </div>
       </header>
 
-      <main className="max-w-[1180px] mx-auto px-4 md:px-8 pt-5 pb-16">
-        <section id="offer" className="panel relative overflow-hidden scroll-mt-20">
-          <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-            <div className="blob-a absolute -left-[10%] top-[10%] w-[55%] h-[120%] rounded-full bg-iris/60 blur-[90px]" />
-            <div className="blob-b absolute right-[-8%] -top-[30%] w-[50%] h-[110%] rounded-full bg-ember/60 blur-[90px]" />
-            <div className="blob-a absolute left-[35%] bottom-[-60%] w-[45%] h-[110%] rounded-full bg-sky/50 blur-[90px]" />
-            <div className="absolute inset-0 bg-black/35" />
-          </div>
-          <div className="relative grid gap-6 md:grid-cols-[auto_1fr] md:items-center px-5 py-8 md:px-12 md:py-12">
-            <div className="promo-pop justify-self-center md:justify-self-start">
-              <div className="mark font-semibold leading-[0.95] text-[5.5rem] md:text-[9.5rem] px-[0.14em] py-[0.04em] tabular-nums shadow-[10px_10px_0_0_rgb(0_0_0/0.55)]">-{off}%</div>
+      <main className="max-w-[1180px] mx-auto px-4 md:px-8 pt-6 pb-20">
+        <section id="offer" className="relative overflow-hidden rounded-xl bg-surface text-accent scroll-mt-20">
+          <div className="promo-pop grid gap-6 md:grid-cols-[auto_1fr] md:items-center px-5 py-8 md:px-12 md:py-12">
+            <div className="justify-self-center md:justify-self-start">
+              <div className="mark font-bold leading-none text-[5rem] md:text-[8.5rem] px-[0.16em] py-[0.08em] rounded-xl tabular-nums">-{off}%</div>
             </div>
             <div className="text-center md:text-left md:pl-6">
-              <p className="text-lg md:text-2xl font-medium uppercase">{t.offerLead}</p>
-              <p className="mt-2 text-3xl md:text-5xl font-semibold uppercase leading-[1.08]">
-                {t.offerFor(pack.credits)} <span className="mark bg-white promo-wiggle">{price}</span>
+              <p className="text-base md:text-xl font-semibold">{t.offerLead}</p>
+              <p className="mt-2 display !text-accent">
+                {t.offerFor(pack.credits)} <span className="mark bg-white !text-primary">{price}</span>
               </p>
-              <p className="mt-3 text-base md:text-xl font-medium uppercase text-white/85">
-                <span className="line-through decoration-2 decoration-ember">{money(pack.oldPrice, pack.currency)}</span> {t.offerInstead}
+              <p className="mt-2 text-base md:text-xl">
+                <span className="line-through decoration-2">{money(pack.oldPrice, pack.currency)}</span> {t.offerInstead}
               </p>
               {offerLeft !== null && offerLeft > 0 && (
-                <p className="mt-5 text-xl md:text-3xl font-semibold uppercase flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-2">
+                <p className="mt-5 text-xl md:text-[2rem] font-bold flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-2">
                   <span>{t.offerEnds}</span>
                   <Countdown seconds={offerLeft} />
                 </p>
               )}
               <div className="mt-6 flex flex-wrap items-center justify-center md:justify-start gap-x-4 gap-y-3">
-                {buyButton("h-12 px-8 text-[15px]")}
-                <span className="text-white/75 text-sm flex items-center gap-1.5"><Check size={15} className="text-ok" />{t.priceNote}</span>
+                {buyButton("h-12 px-8 text-base")}
+                <span className="text-sm flex items-center gap-1.5 text-left"><Check size={16} className="shrink-0" />{t.priceNote}</span>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="grid gap-8 lg:grid-cols-[1fr_340px] lg:gap-12 items-start mt-12">
+        <section className="grid gap-8 lg:grid-cols-[1fr_340px] lg:gap-16 items-start mt-16">
           <div>
-            <h1 className="text-[2rem] md:text-5xl leading-[1.05] font-[450] text-balance">{t.heroTitle}</h1>
-            <p className="text-dim text-base leading-relaxed mt-4 max-w-[52ch]">{t.heroSub}</p>
+            <h1 className="display text-balance">{t.heroTitle}</h1>
+            <p className="text-lg md:text-xl leading-[1.4] mt-4 max-w-[52ch]">{t.heroSub}</p>
 
-            <div className="panel p-3 mt-7">
+            <div className="panel p-3 mt-8">
               {!token ? (
                 <form onSubmit={handleAuth} id="auth" className="p-2 scroll-mt-24">
-                  <p className="text-lg font-medium mb-4">{t.authLead}</p>
+                  <p className="text-xl font-bold text-primary mb-4">{t.authLead}</p>
                   <div className="flex mb-3 bg-raised border border-line rounded-full p-0.5">
                     {(["login", "register"] as const).map((m) => (
                       <button
                         key={m} type="button" aria-pressed={authMode === m}
                         onClick={() => { setAuthMode(m); setAuthError(""); }}
-                        className={`flex-1 h-9 rounded-full text-sm font-medium transition-colors ${authMode === m ? "bg-white text-black" : "text-dim hover:text-fg"}`}
+                        className={`flex-1 h-10 rounded-full text-sm font-semibold transition-colors ${authMode === m ? "bg-primary text-on-primary" : "text-dim hover:text-primary"}`}
                       >{m === "login" ? t.login : t.register}</button>
                     ))}
                   </div>
@@ -419,7 +413,7 @@ export default function Home() {
                   </div>
                   {authMode === "register" && <p className="text-faint text-xs mt-2">{t.passwordHint}</p>}
                   {authError && <p className="text-bad text-sm mt-3" role="alert">{authError}</p>}
-                  <button type="submit" disabled={authBusy} className="btn btn-primary w-full h-12 mt-4 text-[15px]">
+                  <button type="submit" disabled={authBusy} className="btn btn-primary w-full h-12 mt-4 text-base">
                     {authMode === "login" ? t.login : t.register}
                   </button>
                 </form>
@@ -434,9 +428,9 @@ export default function Home() {
                       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
                       onDragLeave={() => setDragging(false)}
                       onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
-                      className={`w-full rounded-[14px] border border-dashed py-12 px-4 text-center transition-colors ${dragging ? "border-white bg-raised" : "border-line-strong hover:bg-raised"}`}
+                      className={`w-full rounded-lg border-2 border-dashed py-12 px-4 text-center transition-colors ${dragging ? "border-accent bg-surface" : "border-line-strong hover:bg-raised"}`}
                     >
-                      <span className="btn btn-primary h-12 px-7 text-[15px] pointer-events-none"><Upload size={17} />{t.dropTitle}</span>
+                      <span className="btn btn-primary h-12 px-8 text-base pointer-events-none"><Upload size={17} />{t.dropTitle}</span>
                       <span className="block text-faint text-sm mt-4">{t.dropHint}</span>
                     </button>
                   )}
@@ -447,7 +441,7 @@ export default function Home() {
                         <div className="flex items-start gap-3 min-w-0">
                           <AppIcon tile="tiktok" size={40} />
                           <div className="min-w-0">
-                            <p className="font-medium truncate">{picked.file.name}</p>
+                            <p className="font-semibold text-primary truncate">{picked.file.name}</p>
                             <p className="text-faint text-sm mt-0.5">
                               {[formatSize(picked.file.size), picked.reading ? t.reading : picked.meta ? formatDuration(t, picked.meta.duration) : ""].filter(Boolean).join(", ")}
                             </p>
@@ -457,18 +451,18 @@ export default function Home() {
                       </div>
 
                       {sizes && picked.meta && (
-                        <div className="mt-4 flex items-center justify-between gap-3 bg-raised rounded-[14px] px-4 py-3 tabular-nums text-sm">
+                        <div className="mt-4 flex items-center justify-between gap-3 bg-raised rounded-lg px-4 py-3 tabular-nums text-sm">
                           <span className="text-dim">{picked.meta.width}×{picked.meta.height}</span>
                           <span className="h-px flex-1 bg-line-strong" aria-hidden="true" />
-                          <span className="font-medium">{sizes.outW}×{sizes.outH}</span>
+                          <span className="font-bold text-primary">{sizes.outW}×{sizes.outH}</span>
                         </div>
                       )}
 
                       {pickedError && <p className="text-bad text-sm mt-4" role="alert">{pickedError}</p>}
                       {!pickedError && outOfCredits && <p className="text-warn text-sm mt-4">{t.noCredits}</p>}
 
-                      {outOfCredits ? buyButton("w-full h-12 mt-5 text-[15px]") : (
-                        <button onClick={start} disabled={picked.reading || !!pickedError} className="btn btn-primary w-full h-12 mt-5 text-[15px]">{t.start}</button>
+                      {outOfCredits ? buyButton("w-full h-12 mt-5 text-base") : (
+                        <button onClick={start} disabled={picked.reading || !!pickedError} className="btn btn-primary w-full h-12 mt-5 text-base">{t.start}</button>
                       )}
                     </div>
                   )}
@@ -477,7 +471,7 @@ export default function Home() {
                     <div className="p-3" aria-live="polite">
                       <div className="flex items-end justify-between gap-3">
                         <span className="text-dim text-sm pb-1.5">{t.stepUpload}</span>
-                        <span className="text-5xl font-medium tabular-nums leading-none">{uploadPct}<span className="text-2xl text-faint">%</span></span>
+                        <span className="text-5xl font-bold text-primary tabular-nums leading-none">{uploadPct}<span className="text-2xl text-faint">%</span></span>
                       </div>
                       <div className="mt-4"><Bar pct={uploadPct ?? 0} /></div>
                       <p className="text-warn text-sm mt-3">{t.uploadNote}</p>
@@ -488,13 +482,13 @@ export default function Home() {
             </div>
 
             {error && (
-              <div className="mt-3 flex justify-between items-start gap-3 rounded-[14px] border border-bad/30 bg-bad/10 px-4 py-3 text-sm" role="alert">
+              <div className="mt-3 flex justify-between items-start gap-3 rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm" role="alert">
                 <span>{error}</span>
                 <button onClick={() => setError("")} className="text-dim hover:text-fg text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
               </div>
             )}
             {notice && (
-              <div className="mt-3 flex justify-between items-start gap-3 rounded-[14px] border border-line bg-raised px-4 py-3 text-sm" role="status">
+              <div className="mt-3 flex justify-between items-start gap-3 rounded-lg bg-surface text-accent px-4 py-3 text-sm" role="status">
                 <span>{notice}</span>
                 <button onClick={() => setNotice("")} className="text-dim hover:text-fg text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
               </div>
@@ -512,36 +506,35 @@ export default function Home() {
 
         {token && <Videos jobs={jobs} t={t} api={API} downloading={downloading} onDownload={download} onRemove={remove} />}
 
-        <section className="mt-14">
-          <h2 className="text-2xl font-[450] mb-4">{t.featTitle}</h2>
+        <section className="mt-16">
+          <h2 className="heading mb-6">{t.featTitle}</h2>
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-            {features.map(([Icon, bg, title, desc]) => (
-              <div key={title} className="bg-raised border border-line rounded-2xl p-4">
-                <span className={`inline-flex items-center justify-center w-9 h-9 rounded-[10px] text-black ${bg}`}><Icon size={19} strokeWidth={2.2} /></span>
-                <p className="font-medium mt-6">{title}</p>
-                <p className="text-dim text-sm mt-0.5">{desc}</p>
+            {features.map(([Icon, title, desc]) => (
+              <div key={title} className="card p-5">
+                <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-surface text-accent"><Icon size={20} strokeWidth={2.2} /></span>
+                <p className="font-bold text-primary mt-5">{title}</p>
+                <p className="text-dim text-sm mt-1">{desc}</p>
               </div>
             ))}
           </div>
         </section>
 
-        <section id="examples" className="mt-14 scroll-mt-20">
-          <h2 className="text-2xl font-[450] mb-4">{t.examplesTitle}</h2>
+        <section id="examples" className="mt-16 scroll-mt-20">
+          <h2 className="heading mb-6">{t.examplesTitle}</h2>
           <div className="grid sm:grid-cols-3 gap-3">
             {examples.map((ex) => (
-              <div key={ex.id} className="relative overflow-hidden rounded-[20px] border border-line aspect-[4/5] sm:aspect-[3/4]">
-                <Loop src={`/demo/${ex.id}.mp4`} poster={`/demo/${ex.id}.jpg`} className="absolute inset-0 w-full h-full object-cover" />
-                <div className={`absolute inset-0 bg-gradient-to-t ${ex.tint} via-transparent to-transparent`} />
-                <div className="absolute inset-x-0 bottom-0 p-5">
-                  <p className="text-2xl font-medium">{ex.title}</p>
-                  <p className="text-white/75 text-sm mt-1">{ex.desc}</p>
+              <div key={ex.id} className="card overflow-hidden">
+                <Loop src={`/demo/${ex.id}.mp4`} poster={`/demo/${ex.id}.jpg`} className="w-full aspect-[4/5] object-cover bg-raised" />
+                <div className="p-5">
+                  <p className="text-xl font-bold text-primary">{ex.title}</p>
+                  <p className="text-dim mt-1">{ex.desc}</p>
                 </div>
               </div>
             ))}
           </div>
         </section>
 
-        <footer className="mt-12 flex items-center justify-between text-faint text-xs">
+        <footer className="mt-16 pt-6 border-t border-line flex items-center justify-between text-faint text-xs">
           <span>Miqyas</span>
           <span>{t.credit}</span>
         </footer>

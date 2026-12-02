@@ -68,22 +68,22 @@ export function Videos({ jobs, t, api, downloading, onDownload, onRemove }: {
   const filters: [Filter, string][] = [["all", t.filterAll], ["done", t.filterDone], ["work", t.filterWork], ["failed", t.filterFailed]];
 
   return (
-    <section id="videos" className="mt-14 scroll-mt-20">
+    <section id="videos" className="mt-16 scroll-mt-20">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h2 className="text-2xl font-[450]">{t.jobs}</h2>
+        <h2 className="heading">{t.jobs}</h2>
         {jobs.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex gap-1">
               {filters.filter(([f]) => f === "all" || counts[f] > 0).map(([f, label]) => (
-                <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={`btn h-8 px-3 text-xs ${filter === f ? "btn-primary" : "btn-quiet"}`}>
-                  {label}<span className={filter === f ? "text-black/50" : "text-faint"}>{counts[f]}</span>
+                <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={`btn h-9 px-3.5 text-xs ${filter === f ? "btn-primary" : "btn-quiet"}`}>
+                  {label}<span className={filter === f ? "text-white/65" : "text-faint"}>{counts[f]}</span>
                 </button>
               ))}
             </div>
             {jobs.length > 4 && (
               <label className="relative">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search} className="h-8 w-44 rounded-full bg-raised border border-line pl-8 pr-3 text-xs placeholder:text-faint focus:outline-none focus:border-line-strong" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search} className="h-9 w-44 rounded-md bg-panel border border-line-strong pl-8 pr-3 text-xs placeholder:text-faint focus:outline-2 focus:outline-accent" />
               </label>
             )}
           </div>
@@ -99,7 +99,7 @@ export function Videos({ jobs, t, api, downloading, onDownload, onRemove }: {
           {shown.map((job) => {
             const group = groupOf(job);
             return (
-              <div key={job.id} className="group relative overflow-hidden rounded-2xl border border-line bg-panel">
+              <div key={job.id} className="group relative overflow-hidden card">
                 <button
                   onClick={() => group === "done" && setOpenId(job.id)} disabled={group !== "done"}
                   aria-label={`${t.open}: ${job.inputFilename}`}
@@ -111,12 +111,12 @@ export function Videos({ jobs, t, api, downloading, onDownload, onRemove }: {
                   )}
                   {group === "done" && (
                     <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/30 transition-colors">
-                      <span className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><Play size={20} className="ml-0.5" fill="currentColor" /></span>
+                      <span className="w-12 h-12 rounded-full bg-white text-primary flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><Play size={20} className="ml-0.5" fill="currentColor" /></span>
                     </span>
                   )}
                   {group === "work" && (
                     <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5">
-                      <span className="text-4xl font-medium tabular-nums">{Math.round(job.status === "PENDING" ? 0 : job.progress)}<span className="text-xl text-faint">%</span></span>
+                      <span className="text-4xl font-bold text-primary tabular-nums">{Math.round(job.status === "PENDING" ? 0 : job.progress)}<span className="text-xl text-faint">%</span></span>
                       <span className="w-full"><Bar pct={job.status === "PENDING" ? 0 : job.progress} /></span>
                       <span className="text-xs text-dim">{job.status === "PENDING" ? t.stQueued : t.stProcessing}</span>
                     </span>
@@ -128,16 +128,16 @@ export function Videos({ jobs, t, api, downloading, onDownload, onRemove }: {
                   {group === "done" && job.duration ? <span className="chip-dark absolute right-2 top-2 tabular-nums">{formatDuration(t, job.duration)}</span> : null}
                 </button>
                 <div className="p-3">
-                  <p className="text-sm font-medium truncate">{job.inputFilename}</p>
+                  <p className="text-sm font-semibold text-primary truncate">{job.inputFilename}</p>
                   <p className="text-faint text-xs mt-0.5 tabular-nums">{when(job.createdAt)}</p>
                   <div className="flex items-center gap-1 mt-2.5">
                     {group === "done" ? (
-                      <button onClick={() => onDownload(job.id)} disabled={downloading === job.id} className="btn btn-primary h-8 px-3 text-xs flex-1 min-w-0">
+                      <button onClick={() => onDownload(job.id)} disabled={downloading === job.id} className="btn btn-primary h-9 px-3 text-xs flex-1 min-w-0">
                         <Download size={14} />{downloading === job.id ? t.preparing : t.download}
                       </button>
                     ) : <span className="flex-1" />}
                     {group !== "work" && (
-                      <button onClick={() => onRemove(job.id)} aria-label={t.remove} className="btn h-8 w-8 px-0 text-faint hover:text-bad hover:bg-raised"><Trash2 size={15} /></button>
+                      <button onClick={() => onRemove(job.id)} aria-label={t.remove} className="btn h-9 w-9 px-0 text-faint hover:text-bad hover:bg-raised"><Trash2 size={15} /></button>
                     )}
                   </div>
                 </div>
@@ -148,13 +148,13 @@ export function Videos({ jobs, t, api, downloading, onDownload, onRemove }: {
       )}
 
       {open && open.previewUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setOpenId(null)} role="dialog" aria-modal="true" aria-label={open.inputFilename}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-primary/70 backdrop-blur-sm" onClick={() => setOpenId(null)} role="dialog" aria-modal="true" aria-label={open.inputFilename}>
           <div className="modal-in panel w-full max-w-3xl max-h-[92dvh] overflow-auto grid md:grid-cols-[minmax(0,1fr)_260px]" onClick={(e) => e.stopPropagation()}>
-            <video src={`${api}${open.previewUrl}`} poster={open.thumbUrl ? `${api}${open.thumbUrl}` : undefined} controls autoPlay playsInline loop className="w-full max-h-[70dvh] md:max-h-[84dvh] bg-black md:rounded-l-[20px] object-contain" />
+            <video src={`${api}${open.previewUrl}`} poster={open.thumbUrl ? `${api}${open.thumbUrl}` : undefined} controls autoPlay playsInline loop className="w-full max-h-[70dvh] md:max-h-[84dvh] bg-black md:rounded-l-xl object-contain" />
             <div className="p-5 flex flex-col">
               <div className="flex items-start justify-between gap-3">
-                <p className="font-medium break-words min-w-0">{open.inputFilename}</p>
-                <button onClick={() => setOpenId(null)} aria-label={t.close} className="btn h-8 w-8 px-0 btn-quiet shrink-0"><X size={16} /></button>
+                <p className="font-semibold text-primary break-words min-w-0">{open.inputFilename}</p>
+                <button onClick={() => setOpenId(null)} aria-label={t.close} className="btn h-9 w-9 px-0 btn-quiet shrink-0"><X size={16} /></button>
               </div>
               <dl className="mt-5 text-sm divide-y divide-line">
                 {([
