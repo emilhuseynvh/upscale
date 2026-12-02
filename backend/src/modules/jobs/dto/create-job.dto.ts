@@ -8,6 +8,7 @@ export class CreateJobDto {
 
   @ApiProperty()
   @IsString()
+  @MaxLength(255)
   inputFilename: string;
 
   @ApiProperty()
@@ -32,9 +33,4 @@ export class ClientProgressDto {
   @IsString()
   @MaxLength(200)
   message?: string;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsBoolean()
-  failed?: boolean;
 }

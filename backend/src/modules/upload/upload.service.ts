@@ -14,9 +14,11 @@ const ALLOWED_MIMETYPES = [
   'video/x-msvideo',
   'video/x-matroska',
   'video/mpeg',
+  'video/3gpp',
+  'video/x-m4v',
 ];
 
-const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
+export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
 
 @Injectable()
 export class UploadService {
@@ -32,49 +34,41 @@ export class UploadService {
     this.localDir = config.get('UPLOAD_DIR', '/opt/upscale/uploads');
   }
 
-  validateFile(file: Express.Multer.File) {
-    if (!ALLOWED_MIMETYPES.includes(file.mimetype)) {
-      throw new BadRequestException(
-        `Unsupported format: ${file.mimetype}. Allowed: ${ALLOWED_MIMETYPES.join(', ')}`,
-      );
-    }
-    if (file.size > MAX_FILE_SIZE) {
-      throw new BadRequestException(
-        `File too large. Maximum: ${MAX_FILE_SIZE / (1024 * 1024)} MB`,
-      );
-    }
-  }
-
   async uploadToStorage(
     file: Express.Multer.File,
     userId: string,
   ): Promise<{ key: string; size: number; meta: VideoMeta | null }> {
-    this.validateFile(file);
+    if (!file?.path) throw new BadRequestException('No video uploaded');
+    try {
+      if (!ALLOWED_MIMETYPES.includes(file.mimetype)) {
+        throw new BadRequestException('This file type is not supported. Please upload a video (MP4, MOV, WebM, MKV, AVI).');
+      }
+      const meta = await probeVideo(file.path).catch(() => null);
+      if (!meta || !meta.width || !meta.duration) {
+        throw new BadRequestException('This file could not be read as a video.');
+      }
 
-    const ext = (file.originalname.split('.').pop() || 'mp4').replace(/[^a-zA-Z0-9]/g, '').slice(0, 5) || 'mp4';
-    const key = `input/${userId}/${uuid()}.${ext}`;
+      const ext = (file.originalname.split('.').pop() || 'mp4').replace(/[^a-zA-Z0-9]/g, '').slice(0, 5) || 'mp4';
+      const key = `input/${userId}/${uuid()}.${ext}`;
 
-    if (this.useLocal) {
-      const fullPath = path.join(this.localDir, key);
-      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-      fs.writeFileSync(fullPath, file.buffer);
-      const meta = await probeVideo(fullPath).catch(() => null);
-      if (!meta) {
-        fs.rmSync(fullPath, { force: true });
-        throw new BadRequestException('Could not read video file');
+      if (this.useLocal) {
+        const fullPath = path.join(this.localDir, key);
+        fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+        fs.renameSync(file.path, fullPath);
+      } else {
+        await this.s3.send(
+          new PutObjectCommand({
+            Bucket: this.bucket,
+            Key: key,
+            Body: fs.createReadStream(file.path),
+            ContentLength: file.size,
+            ContentType: file.mimetype,
+          }),
+        );
       }
       return { key, size: file.size, meta };
-    } else {
-      await this.s3.send(
-        new PutObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-          Body: file.buffer,
-          ContentType: file.mimetype,
-        }),
-      );
+    } finally {
+      fs.rmSync(file.path, { force: true });
     }
-
-    return { key, size: file.size, meta: null };
   }
 }

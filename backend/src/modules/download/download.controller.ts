@@ -6,31 +6,25 @@ import { DownloadService } from './download.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('download')
-@ApiBearerAuth()
-@UseGuards(AuthGuard('jwt'))
 @Controller('api/download')
 export class DownloadController {
   constructor(private download: DownloadService) {}
 
-  @Get(':jobId')
-  @ApiOperation({ summary: 'Get presigned download URL for completed job' })
-  getDownloadUrl(
-    @Param('jobId') jobId: string,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.download.getDownloadUrl(jobId, userId);
-  }
-
-  @Get(':jobId/file')
-  @ApiOperation({ summary: 'Download completed video file (local storage)' })
-  async downloadFile(
-    @Param('jobId') jobId: string,
-    @CurrentUser('id') userId: string,
-    @Res() res: Response,
-  ) {
-    const { path, filename } = await this.download.getLocalFile(jobId, userId);
+  @Get('file/:ticket')
+  @ApiOperation({ summary: 'Download a completed video using a signed, short-lived link' })
+  async downloadFile(@Param('ticket') ticket: string, @Res() res: Response) {
+    const { path, filename } = await this.download.resolveTicket(ticket);
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.sendFile(path);
+  }
+
+  @Get(':jobId')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'))
+  @ApiOperation({ summary: 'Get a download link for a completed job' })
+  getDownloadUrl(@Param('jobId') jobId: string, @CurrentUser('id') userId: string) {
+    return this.download.getDownloadUrl(jobId, userId);
   }
 }

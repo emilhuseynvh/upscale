@@ -1,15 +1,21 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Upscale - AI Video Upscaling",
-  description: "Upload any video and upscale it to 4K using AI",
+  title: "Upscale — AI ilə 4K video",
+  description: "Videonu yüklə, süni intellekt onu 4K keyfiyyətinə yüksəltsin.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#030712",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className="bg-gray-950 text-white min-h-screen">{children}</body>
+    <html lang="az">
+      <body className="bg-gray-950 text-white min-h-screen antialiased">{children}</body>
     </html>
   );
 }

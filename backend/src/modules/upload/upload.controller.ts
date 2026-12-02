@@ -10,7 +10,8 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
-import { UploadService } from './upload.service';
+import { UploadService, MAX_UPLOAD_BYTES } from './upload.service';
+import { diskUpload } from '../../common/disk-upload';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('upload')
@@ -23,7 +24,7 @@ export class UploadController {
   @Post()
   @ApiOperation({ summary: 'Upload a video for upscaling' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('video', { limits: { fileSize: 2 * 1024 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('video', diskUpload(MAX_UPLOAD_BYTES)))
   async upload(
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser('id') userId: string,

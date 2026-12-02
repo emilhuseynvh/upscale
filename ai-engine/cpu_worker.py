@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""CPU video upscale worker using the compact Real-ESRGAN model (realesr-general-x4v3).
+"""CPU video upscale worker using the compact Real-ESRGAN model (realesr-general-x4v3, ONNX).
 
 Usage:
-  python cpu_worker.py                      # Redis worker
+  python cpu_worker.py                        # Redis worker
   python cpu_worker.py --file in.mp4 out.mp4  # one-off / benchmark
 """
 
@@ -15,9 +15,7 @@ import sys
 import time
 
 import numpy as np
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
+import onnxruntime as ort
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("cpu_worker")
@@ -26,45 +24,22 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 REDIS_QUEUE = os.getenv("REDIS_QUEUE", "video:upscale")
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "/opt/upscale/uploads")
 OUTPUT_DIR = os.getenv("OUTPUT_DIR", "/opt/upscale/outputs")
-MODEL_PATH = os.getenv("MODEL_PATH", "/opt/upscale/models/realesr-general-x4v3.pth")
+MODEL_PATH = os.getenv("MODEL_PATH", "/opt/upscale/models/realesr-general-x4v3.onnx")
 TARGET_SHORT_SIDE = int(os.getenv("TARGET_SHORT_SIDE", "2160"))
 # Caps CPU cost: larger inputs are downscaled to this short side before the 4x model.
 MAX_AI_INPUT = int(os.getenv("MAX_AI_INPUT", "720"))
-THREADS = int(os.getenv("TORCH_THREADS", str(os.cpu_count() or 4)))
+THREADS = int(os.getenv("ORT_THREADS", str(os.cpu_count() or 4)))
 MAX_DURATION = float(os.getenv("MAX_DURATION_SEC", "60"))
 
 running = True
 
 
-class SRVGGNetCompact(nn.Module):
-    def __init__(self, num_feat=64, num_conv=32, upscale=4):
-        super().__init__()
-        self.upscale = upscale
-        body = [nn.Conv2d(3, num_feat, 3, 1, 1), nn.PReLU(num_parameters=num_feat)]
-        for _ in range(num_conv):
-            body += [nn.Conv2d(num_feat, num_feat, 3, 1, 1), nn.PReLU(num_parameters=num_feat)]
-        body.append(nn.Conv2d(num_feat, 3 * upscale * upscale, 3, 1, 1))
-        self.body = nn.ModuleList(body)
-        self.upsampler = nn.PixelShuffle(upscale)
-
-    def forward(self, x):
-        out = x
-        for layer in self.body:
-            out = layer(out)
-        out = self.upsampler(out)
-        return out + F.interpolate(x, scale_factor=self.upscale, mode="nearest")
-
-
 def load_model():
-    torch.set_num_threads(THREADS)
-    state = torch.load(MODEL_PATH, map_location="cpu", weights_only=True)
-    state = state.get("params_ema") or state.get("params") or state
-    model = SRVGGNetCompact()
-    model.load_state_dict(state, strict=True)
-    model.eval()
-    model = model.to(memory_format=torch.channels_last)
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = THREADS
+    session = ort.InferenceSession(MODEL_PATH, opts, providers=["CPUExecutionProvider"])
     logger.info(f"Model loaded ({THREADS} threads)")
-    return model
+    return session
 
 
 def even(n):
@@ -95,7 +70,16 @@ def probe(path):
         fps = 30.0
     duration = float(info["format"].get("duration") or v.get("duration") or 0)
     total = int(v.get("nb_frames") or 0) or int(duration * fps) or 1
-    return {"w": w, "h": h, "fps": fps, "duration": duration, "frames": total, "audio": has_audio}
+
+    # Untagged video is BT.601 when SD and BT.709 when HD; ffmpeg alone would assume 601 for both.
+    tagged = v.get("color_space")
+    if tagged in ("bt709", "bt2020nc", "smpte170m", "bt470bg"):
+        matrix = {"smpte170m": "bt601", "bt470bg": "bt601", "bt2020nc": "bt2020"}.get(tagged, "bt709")
+    else:
+        matrix = "bt709" if min(w, h) >= 720 else "bt601"
+
+    return {"w": w, "h": h, "fps": fps, "duration": duration, "frames": total,
+            "audio": has_audio, "matrix": matrix}
 
 
 def plan_sizes(w, h):
@@ -107,18 +91,17 @@ def plan_sizes(w, h):
     return in_w, in_h, out_w, out_h
 
 
-@torch.inference_mode()
-def upscale_frame(model, frame):
-    t = torch.from_numpy(frame).permute(2, 0, 1).unsqueeze(0).float().div_(255.0)
-    t = t.contiguous(memory_format=torch.channels_last)
-    out = model(t).clamp_(0, 1).mul_(255.0).round_().byte()
-    return out.squeeze(0).permute(1, 2, 0).contiguous().numpy()
+def upscale_frame(session, frame):
+    x = np.ascontiguousarray(frame.transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
+    out = session.run(None, {"input": x})[0][0]
+    out = np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    return np.ascontiguousarray(out.transpose(1, 2, 0))
 
 
-def upscale_video(model, input_path, output_path, on_progress=None):
+def upscale_video(session, input_path, output_path, on_progress=None):
     meta = probe(input_path)
     if MAX_DURATION and meta["duration"] > MAX_DURATION:
-        raise ValueError(f"Video is {meta['duration']:.0f}s; max allowed is {MAX_DURATION:.0f}s for now")
+        raise ValueError(f"Video is {meta['duration']:.0f}s; cloud processing supports up to {MAX_DURATION:.0f}s")
     in_w, in_h, out_w, out_h = plan_sizes(meta["w"], meta["h"])
     fps = meta["fps"]
     logger.info(
@@ -128,7 +111,7 @@ def upscale_video(model, input_path, output_path, on_progress=None):
 
     decoder = subprocess.Popen([
         "ffmpeg", "-v", "error", "-i", input_path,
-        "-vf", f"scale={in_w}:{in_h}:flags=area",
+        "-vf", f"scale={in_w}:{in_h}:flags=area:in_color_matrix={meta['matrix']}:out_range=pc",
         "-fps_mode", "cfr", "-r", f"{fps}",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ], stdout=subprocess.PIPE)
@@ -140,8 +123,9 @@ def upscale_video(model, input_path, output_path, on_progress=None):
     if meta["audio"]:
         enc_cmd += ["-i", input_path, "-map", "0:v", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest"]
     enc_cmd += [
-        "-vf", f"scale={out_w}:{out_h}:flags=lanczos",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+        "-vf", f"scale={out_w}:{out_h}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "17",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
         "-map_metadata", "-1", "-movflags", "+faststart", output_path,
     ]
     encoder = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE)
@@ -154,15 +138,14 @@ def upscale_video(model, input_path, output_path, on_progress=None):
             if len(buf) < frame_bytes:
                 break
             frame = np.frombuffer(buf, dtype=np.uint8).reshape(in_h, in_w, 3)
-            encoder.stdin.write(upscale_frame(model, frame).tobytes())
+            encoder.stdin.write(upscale_frame(session, frame).tobytes())
             done += 1
             now = time.time()
             if on_progress and now - last_report > 2:
                 last_report = now
                 per = (now - started) / done
                 total = max(meta["frames"], done)
-                eta = int(per * (total - done))
-                on_progress(done, total, per, eta)
+                on_progress(done, total, per, int(per * (total - done)))
     finally:
         encoder.stdin.close()
         decoder.stdout.close()
@@ -184,8 +167,8 @@ def upscale_video(model, input_path, output_path, on_progress=None):
 def run_worker():
     import redis
 
-    r = redis.from_url(REDIS_URL, decode_responses=True)
-    model = load_model()
+    r = redis.from_url(REDIS_URL, decode_responses=True, socket_timeout=30)
+    session = load_model()
 
     def publish(job_id, stage, progress, message=""):
         r.publish(f"job:{job_id}:progress", json.dumps(
@@ -203,6 +186,9 @@ def run_worker():
     while running:
         try:
             item = r.brpop(REDIS_QUEUE, timeout=5)
+        except redis.TimeoutError:
+            # An idle queue: newer redis-py raises instead of returning None.
+            continue
         except redis.ConnectionError:
             logger.warning("Redis unavailable, retrying in 5s")
             time.sleep(5)
@@ -223,21 +209,25 @@ def run_worker():
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
         def on_progress(done, total, per, eta):
-            mins, secs = divmod(eta, 60)
-            publish(job_id, "upscaling", min(99, done / total * 100),
-                    f"AI upscaling {done}/{total} frames, ~{mins}m {secs}s left")
+            publish(job_id, "upscaling", min(99, done / total * 100), json.dumps(
+                {"done": done, "total": total, "etaSec": eta}))
 
         try:
             logger.info(f"Job {job_id}: {input_path}")
-            publish(job_id, "analyzing", 0, "Analyzing video...")
-            data = upscale_video(model, input_path, output_path, on_progress)
+            publish(job_id, "upscaling", 0, "")
+            data = upscale_video(session, input_path, output_path, on_progress)
             data["outputKey"] = output_key
             result(job_id, "completed", data)
             logger.info(f"Job {job_id} completed: {data['width']}x{data['height']}")
         except Exception as e:
-            logger.exception(f"Job {job_id} failed")
             r.delete(f"job:{job_id}:lock")
-            result(job_id, "failed", error=str(e)[:500])
+            if not running:
+                # Interrupted by a restart/deploy: hand the job back so it resumes instead of failing.
+                r.rpush(REDIS_QUEUE, item[1])
+                logger.info(f"Job {job_id} requeued after shutdown")
+            else:
+                logger.exception(f"Job {job_id} failed")
+                result(job_id, "failed", error=str(e)[:500])
 
 
 def main():
@@ -249,8 +239,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     if len(sys.argv) == 4 and sys.argv[1] == "--file":
-        model = load_model()
-        upscale_video(model, sys.argv[2], sys.argv[3],
+        session = load_model()
+        upscale_video(session, sys.argv[2], sys.argv[3],
                       lambda d, t, per, eta: logger.info(f"{d}/{t} frames, {per:.2f}s/frame, eta {eta}s"))
     else:
         run_worker()

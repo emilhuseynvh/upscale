@@ -8,12 +8,9 @@ export type VideoMeta = {
   hasAudio: boolean;
 };
 
-export type Progress = {
-  done: number;
-  total: number;
-  secPerFrame: number;
-  etaSec: number;
-};
+export type Progress = { done: number; total: number; etaSec: number };
+export type Stage = "engine" | "model" | "video" | "first";
+export type EngineChoice = { mode: "browser" } | { mode: "cloud"; reason: "mobile" | "unsupported" | "failed-before" };
 
 type Ort = typeof import("onnxruntime-web");
 
@@ -25,12 +22,30 @@ const MAX_AI_INPUT = 720;
 const TILE = 360;
 const PAD = 12;
 const CODECS = ["avc1.640034", "avc1.640033", "avc1.4d0034"];
+const GPU_FAIL_KEY = "upscale.gpuFailedAt";
+const GPU_FAIL_TTL_MS = 7 * 24 * 3600 * 1000;
+
+// The finished video is held in memory until upload, so browser mode is capped.
+export const BROWSER_MAX_SECONDS = 180;
+
+export class StalledError extends Error {}
 
 let ortPromise: Promise<Ort> | null = null;
 let sessionPromise: Promise<InferenceSession> | null = null;
+let selfTestPromise: Promise<void> | null = null;
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new StalledError(`${what} timed out`)), ms);
+    p.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); },
+    );
+  });
+}
 
 function loadOrt(): Promise<Ort> {
-  ortPromise ??= new Promise((resolve, reject) => {
+  ortPromise ??= new Promise<Ort>((resolve, reject) => {
     const w = window as unknown as { ort?: Ort };
     if (w.ort) return resolve(w.ort);
     const s = document.createElement("script");
@@ -42,6 +57,7 @@ function loadOrt(): Promise<Ort> {
     s.onerror = () => reject(new Error("AI engine failed to load"));
     document.head.appendChild(s);
   });
+  ortPromise.catch(() => (ortPromise = null));
   return ortPromise;
 }
 
@@ -54,6 +70,35 @@ function loadSession(): Promise<InferenceSession> {
   );
   sessionPromise.catch(() => (sessionPromise = null));
   return sessionPromise;
+}
+
+async function runTile(ort: Ort, session: InferenceSession, data: Float32Array, w: number, h: number) {
+  const input = new ort.Tensor("float32", data, [1, 3, h, w]);
+  const result = await session.run({ input });
+  const out = result.output as Tensor;
+  const pixels = (await out.getData()) as Float32Array;
+  input.dispose();
+  out.dispose();
+  return pixels;
+}
+
+/** Runs one real tile through the GPU so a device that hangs or returns garbage is caught before any job starts. */
+function selfTest(onStage: (s: Stage) => void): Promise<void> {
+  selfTestPromise ??= (async () => {
+    onStage("engine");
+    const ort = await withTimeout(loadOrt(), 120_000, "Loading AI engine");
+    onStage("model");
+    const session = await withTimeout(loadSession(), 120_000, "Preparing AI model");
+    const size = 96;
+    const data = new Float32Array(3 * size * size).fill(0.5);
+    const out = await withTimeout(runTile(ort, session, data, size, size), 60_000, "GPU test");
+    const mid = out[Math.floor(out.length / 2)];
+    if (out.length !== 3 * size * 4 * size * 4 || !Number.isFinite(mid) || Math.abs(mid - 0.5) > 0.2) {
+      throw new Error("GPU produced an invalid result");
+    }
+  })();
+  selfTestPromise.catch(() => (selfTestPromise = null));
+  return selfTestPromise;
 }
 
 const even = (n: number) => {
@@ -72,42 +117,102 @@ export function planSizes(w: number, h: number) {
 async function pickEncoderConfig(width: number, height: number, fps: number) {
   const bitrate = Math.min(60e6, Math.round(width * height * fps * 0.1));
   for (const codec of CODECS) {
-    const config: VideoEncoderConfig = {
-      codec,
-      width,
-      height,
-      bitrate,
-      framerate: fps,
-      avc: { format: "avc" },
-    };
-    const res = await VideoEncoder.isConfigSupported(config).catch(() => null);
+    const config: VideoEncoderConfig = { codec, width, height, bitrate, framerate: fps, avc: { format: "avc" } };
+    const res = await withTimeout(VideoEncoder.isConfigSupported(config), 5000, "Encoder check").catch(() => null);
     if (res?.supported) return config;
   }
   return null;
 }
 
-export async function checkBrowserSupport(): Promise<{ ok: boolean; reason?: string }> {
-  if (typeof window === "undefined") return { ok: false, reason: "No window" };
-  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-  if (!gpu) return { ok: false, reason: "WebGPU not supported in this browser" };
-  const adapter = await gpu.requestAdapter().catch(() => null);
-  if (!adapter) return { ok: false, reason: "No GPU adapter available" };
-  if (typeof VideoEncoder === "undefined") return { ok: false, reason: "Video encoding not supported" };
-  if (!(await pickEncoderConfig(3840, 2160, 30))) return { ok: false, reason: "4K H.264 encoding not supported" };
-  return { ok: true };
+export function isMobileDevice() {
+  const ua = navigator.userAgent;
+  const iPadOS = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || iPadOS;
 }
 
-function once(el: EventTarget, ev: string) {
-  return new Promise<void>((resolve, reject) => {
-    const ok = () => { cleanup(); resolve(); };
-    const fail = () => { cleanup(); reject(new Error("Video could not be decoded in this browser")); };
-    const cleanup = () => {
-      el.removeEventListener(ev, ok);
-      el.removeEventListener("error", fail);
-    };
-    el.addEventListener(ev, ok, { once: true });
-    el.addEventListener("error", fail, { once: true });
-  });
+export function markGpuFailed() {
+  try { localStorage.setItem(GPU_FAIL_KEY, String(Date.now())); } catch {}
+}
+
+/** Phones and tablets go to the cloud: their GPUs and memory limits make in-browser 4K unreliable. */
+export async function chooseEngine(): Promise<EngineChoice> {
+  if (new URLSearchParams(location.search).get("mode") === "cloud") return { mode: "cloud", reason: "unsupported" };
+  if (isMobileDevice()) return { mode: "cloud", reason: "mobile" };
+  try {
+    const failedAt = Number(localStorage.getItem(GPU_FAIL_KEY) || 0);
+    if (failedAt && Date.now() - failedAt < GPU_FAIL_TTL_MS) return { mode: "cloud", reason: "failed-before" };
+  } catch {}
+
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  if (!gpu || typeof VideoEncoder === "undefined" || typeof OffscreenCanvas === "undefined") {
+    return { mode: "cloud", reason: "unsupported" };
+  }
+  const adapter = await withTimeout(gpu.requestAdapter(), 5000, "GPU check").catch(() => null);
+  if (!adapter) return { mode: "cloud", reason: "unsupported" };
+  if (!(await pickEncoderConfig(3840, 2160, 30))) return { mode: "cloud", reason: "unsupported" };
+  return { mode: "browser" };
+}
+
+function once(el: EventTarget, ev: string, ms: number, what: string) {
+  return withTimeout(
+    new Promise<void>((resolve, reject) => {
+      const ok = () => { cleanup(); resolve(); };
+      const fail = () => { cleanup(); reject(new Error("Video could not be decoded in this browser")); };
+      const cleanup = () => {
+        el.removeEventListener(ev, ok);
+        el.removeEventListener("error", fail);
+      };
+      el.addEventListener(ev, ok, { once: true });
+      el.addEventListener("error", fail, { once: true });
+    }),
+    ms,
+    what,
+  );
+}
+
+// Some browsers won't fetch media for a detached, never-played <video>; attach it and briefly play (muted inline play is allowed).
+async function openVideo(url: string, needData: boolean) {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute("playsinline", "");
+  video.setAttribute("muted", "");
+  video.preload = needData ? "auto" : "metadata";
+  video.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.appendChild(video);
+  try {
+    const ready = once(video, needData ? "loadeddata" : "loadedmetadata", needData ? 30_000 : 8000, "Loading video");
+    video.src = url;
+    video.load();
+    await video.play().catch(() => {});
+    await ready;
+    video.pause();
+    return video;
+  } catch (e) {
+    closeVideo(video);
+    throw e;
+  }
+}
+
+function closeVideo(video: HTMLVideoElement) {
+  video.removeAttribute("src");
+  video.load();
+  video.remove();
+}
+
+/** Reads duration and size locally before uploading; null when this browser cannot decode the file. */
+export async function readLocalMeta(file: File): Promise<{ width: number; height: number; duration: number } | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    const video = await openVideo(url, false);
+    const meta = { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+    closeVideo(video);
+    return meta.width && Number.isFinite(meta.duration) ? meta : null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 async function upscaleFrame(
@@ -142,12 +247,7 @@ async function upscaleFrame(
         }
       }
 
-      const input = new ort.Tensor("float32", data, [1, 3, th, tw]);
-      const result = await session.run({ input });
-      const out = result.output as Tensor;
-      const o = (await out.getData()) as Float32Array;
-      input.dispose();
-      out.dispose();
+      const o = await runTile(ort, session, data, tw, th);
 
       const ow = tw * 4;
       const oPlane = ow * th * 4;
@@ -172,25 +272,25 @@ async function upscaleFrame(
 export async function upscaleInBrowser(
   file: File,
   meta: VideoMeta,
-  onProgress: (p: Progress) => void,
-  signal?: AbortSignal,
+  hooks: { onProgress: (p: Progress) => void; onStage: (s: Stage) => void; signal: AbortSignal },
 ): Promise<Blob> {
-  const [ort, session, { Muxer, ArrayBufferTarget }] = await Promise.all([
-    loadOrt(),
-    loadSession(),
-    import("mp4-muxer"),
-  ]);
+  const { onProgress, onStage, signal } = hooks;
+  const aborted = () => {
+    if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
+  };
 
+  await selfTest(onStage);
+  aborted();
+  const [ort, session, { Muxer, ArrayBufferTarget }] = await Promise.all([loadOrt(), loadSession(), import("mp4-muxer")]);
+
+  onStage("video");
   const url = URL.createObjectURL(file);
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.src = url;
-
+  let video: HTMLVideoElement | null = null;
   let encoder: VideoEncoder | null = null;
   try {
-    await once(video, "loadeddata");
+    video = await openVideo(url, true);
+    aborted();
+    onStage("first");
     const fps = meta.fps || 30;
     const duration = video.duration && Number.isFinite(video.duration) ? video.duration : meta.duration;
     const total = Math.max(1, Math.floor(duration * fps));
@@ -223,18 +323,20 @@ export async function upscaleInBrowser(
 
     const keyEvery = Math.max(1, Math.round(fps * 2));
     const frameUs = 1e6 / fps;
-    const started = performance.now();
+    let started = performance.now();
 
     for (let i = 0; i < total; i++) {
-      if (signal?.aborted) throw new Error("Cancelled");
+      aborted();
       if (encodeError) throw encodeError;
 
+      const seeked = once(video, "seeked", 20_000, "Reading a frame");
       video.currentTime = Math.min((i + 0.5) / fps, Math.max(0, duration - 0.001));
-      await once(video, "seeked");
+      await seeked;
 
       inCtx.drawImage(video, 0, 0, inW, inH);
       const src = inCtx.getImageData(0, 0, inW, inH).data;
-      await upscaleFrame(ort, session, src, inW, inH, aiImage.data);
+      // The first frame also compiles GPU shaders, so it gets more time.
+      await withTimeout(upscaleFrame(ort, session, src, inW, inH, aiImage.data), i === 0 ? 60_000 : 30_000, "AI processing");
       aiCtx.putImageData(aiImage, 0, 0);
       outCtx.drawImage(aiCanvas, 0, 0, outW, outH);
 
@@ -242,21 +344,25 @@ export async function upscaleInBrowser(
       encoder.encode(frame, { keyFrame: i % keyEvery === 0 });
       frame.close();
       while (encoder.encodeQueueSize > 3) {
-        await new Promise((r) => encoder!.addEventListener("dequeue", r, { once: true }));
+        await new Promise((r) => {
+          encoder!.addEventListener("dequeue", r, { once: true });
+          setTimeout(r, 50);
+        });
       }
 
-      const secPerFrame = (performance.now() - started) / 1000 / (i + 1);
-      onProgress({ done: i + 1, total, secPerFrame, etaSec: Math.round(secPerFrame * (total - i - 1)) });
+      // Exclude the shader-compiling first frame from the speed estimate.
+      if (i === 0) started = performance.now();
+      const perFrame = i === 0 ? 1 : (performance.now() - started) / 1000 / i;
+      onProgress({ done: i + 1, total, etaSec: Math.round(perFrame * (total - i - 1)) });
     }
 
-    await encoder.flush();
+    await withTimeout(encoder.flush(), 60_000, "Finishing the video");
     if (encodeError) throw encodeError;
     muxer.finalize();
     return new Blob([muxer.target.buffer], { type: "video/mp4" });
   } finally {
     if (encoder && encoder.state !== "closed") encoder.close();
-    video.removeAttribute("src");
-    video.load();
+    if (video) closeVideo(video);
     URL.revokeObjectURL(url);
   }
 }

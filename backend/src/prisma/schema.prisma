@@ -50,6 +50,7 @@ model Job {
   duration        Float?
   fps             Float?
   errorMessage    String?
+  clientSide      Boolean   @default(false)
   startedAt       DateTime?
   completedAt     DateTime?
   createdAt       DateTime  @default(now())

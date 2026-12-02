@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Delete,
   Body,
   Param,
   UseGuards,
@@ -14,6 +15,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagg
 import { JobsService } from './jobs.service';
 import { CreateJobDto, ClientProgressDto } from './dto/create-job.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { diskUpload } from '../../common/disk-upload';
 
 @ApiTags('jobs')
 @ApiBearerAuth()
@@ -34,14 +36,26 @@ export class JobsController {
     return this.jobs.findAllByUser(userId);
   }
 
+  @Get('limits')
+  @ApiOperation({ summary: 'Processing limits' })
+  limits() {
+    return { cloudMaxSeconds: this.jobs.cloudMaxSeconds };
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get job details and progress' })
   findOne(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.jobs.findOne(id, userId);
   }
 
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a finished job and its files' })
+  remove(@Param('id') id: string, @CurrentUser('id') userId: string) {
+    return this.jobs.remove(id, userId);
+  }
+
   @Post(':id/progress')
-  @ApiOperation({ summary: 'Report progress of a browser-side job' })
+  @ApiOperation({ summary: 'Heartbeat and progress of a browser-side job' })
   progress(
     @Param('id') id: string,
     @Body() dto: ClientProgressDto,
@@ -50,10 +64,16 @@ export class JobsController {
     return this.jobs.clientProgress(id, userId, dto);
   }
 
+  @Post(':id/fallback')
+  @ApiOperation({ summary: 'Hand a browser-side job over to the server worker' })
+  fallback(@Param('id') id: string, @CurrentUser('id') userId: string) {
+    return this.jobs.fallbackToCloud(id, userId);
+  }
+
   @Post(':id/result')
   @ApiOperation({ summary: 'Upload the browser-upscaled video; server adds original audio' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('video', { limits: { fileSize: 4 * 1024 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('video', diskUpload(3 * 1024 * 1024 * 1024)))
   result(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
