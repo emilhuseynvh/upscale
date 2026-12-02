@@ -20,6 +20,24 @@ export class DownloadController {
     res.sendFile(path);
   }
 
+  @Get('view/:ticket')
+  @ApiOperation({ summary: 'Play a completed video inline using a signed link' })
+  async view(@Param('ticket') ticket: string, @Res() res: Response) {
+    const { path } = await this.download.resolveTicket(ticket);
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(path);
+  }
+
+  @Get('thumb/:ticket')
+  @ApiOperation({ summary: 'Thumbnail of a completed video using a signed link' })
+  async thumb(@Param('ticket') ticket: string, @Res() res: Response) {
+    const file = await this.download.resolveThumb(ticket);
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=21600');
+    res.sendFile(file);
+  }
+
   @Get(':jobId')
   @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt'))

@@ -6,6 +6,7 @@ import { UploadModule } from './modules/upload/upload.module';
 import { JobsModule } from './modules/jobs/jobs.module';
 import { ProcessingModule } from './modules/processing/processing.module';
 import { DownloadModule } from './modules/download/download.module';
+import { BillingModule } from './modules/billing/billing.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
 
 @Module({
@@ -26,6 +27,7 @@ import { PrismaModule } from './modules/prisma/prisma.module';
     JobsModule,
     ProcessingModule,
     DownloadModule,
+    BillingModule,
   ],
 })
 export class AppModule {}

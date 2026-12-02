@@ -1,1 +1,113 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #101010;
+  --color-panel: #000000;
+  --color-raised: #1b1b1b;
+  --color-hover: #2a2a2a;
+  --color-line: rgb(255 255 255 / 0.1);
+  --color-line-strong: rgb(255 255 255 / 0.2);
+  --color-fg: #fafafa;
+  --color-dim: #a8a8a8;
+  --color-faint: #737373;
+  --color-ok: oklch(79.2% 0.209 151.7);
+  --color-warn: oklch(82.8% 0.189 84.4);
+  --color-bad: oklch(70.4% 0.191 22.2);
+  --color-info: oklch(75% 0.14 250);
+  /* Promo and app-tile colours */
+  --color-sun: #f8d648;
+  --color-iris: #9b7bff;
+  --color-sky: #4f9dff;
+  --color-rose: #f472d0;
+  --color-ember: #ff6a3d;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-canvas);
+  scroll-behavior: smooth;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-fg);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 h-10 text-sm font-[450] transition-colors select-none whitespace-nowrap;
+  }
+  .btn-primary {
+    @apply bg-white text-black hover:bg-neutral-200 disabled:bg-hover disabled:text-faint disabled:cursor-not-allowed;
+  }
+  .btn-glass {
+    @apply bg-white/10 text-fg backdrop-blur hover:bg-white/20;
+  }
+  .btn-quiet {
+    @apply bg-raised text-fg border border-line hover:bg-hover disabled:opacity-50;
+  }
+  .field {
+    @apply w-full h-12 rounded-xl bg-raised border border-line px-4 text-base text-fg placeholder:text-faint transition-colors;
+  }
+  .field:focus {
+    @apply border-line-strong outline-none;
+  }
+  .panel {
+    @apply bg-panel border border-line rounded-[20px];
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-white text-black text-[11px] font-medium px-2 h-5;
+  }
+  .chip-dark {
+    @apply inline-flex items-center gap-1 rounded-full bg-black/55 text-white backdrop-blur text-[11px] font-medium px-2.5 h-6;
+  }
+  /* Krea-style highlighted word: a solid colour block behind black type */
+  .mark {
+    @apply inline-block px-[0.22em] leading-[1.15] text-black bg-sun;
+  }
+}
+
+.compare-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
+}
+.compare-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 44px;
+  height: 100vh;
+  background: transparent;
+}
+.compare-range::-moz-range-thumb {
+  width: 44px;
+  height: 100vh;
+  background: transparent;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Promo hero: slow drifting colour fields and ticking countdown digits */
+@keyframes drift-a { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(14%, -10%) scale(1.25); } }
+@keyframes drift-b { 0%, 100% { transform: translate(0, 0) scale(1.1); } 50% { transform: translate(-16%, 12%) scale(0.9); } }
+@keyframes tick { 0% { transform: translateY(-55%); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+@keyframes pop { 0% { transform: scale(0.86) rotate(-6deg); } 60% { transform: scale(1.04) rotate(-1deg); } 100% { transform: scale(1) rotate(-2deg); } }
+@keyframes wiggle { 0%, 92%, 100% { transform: rotate(3deg); } 95% { transform: rotate(-3deg) scale(1.06); } 98% { transform: rotate(5deg); } }
+.blob-a { animation: drift-a 14s ease-in-out infinite; }
+.blob-b { animation: drift-b 18s ease-in-out infinite; }
+.digit { display: inline-block; animation: tick 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.promo-pop { transform: rotate(-2deg); animation: pop 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+.promo-wiggle { animation: wiggle 6s ease-in-out infinite; }
+@keyframes modal-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+.modal-in { animation: modal-in 0.22s ease-out; }

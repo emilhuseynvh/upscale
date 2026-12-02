@@ -9,6 +9,7 @@ export interface VideoMeta {
   fps: number;
   duration: number;
   hasAudio: boolean;
+  hdr: boolean;
 }
 
 export async function probeVideo(path: string): Promise<VideoMeta> {
@@ -39,5 +40,6 @@ export async function probeVideo(path: string): Promise<VideoMeta> {
     fps,
     duration: Number(info.format?.duration || v.duration || 0),
     hasAudio: info.streams.some((s: any) => s.codec_type === 'audio'),
+    hdr: v.color_transfer === 'arib-std-b67' || v.color_transfer === 'smpte2084',
   };
 }

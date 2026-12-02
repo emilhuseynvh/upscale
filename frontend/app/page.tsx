@@ -1,44 +1,20 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
-import {
-  chooseEngine,
-  upscaleInBrowser,
-  readLocalMeta,
-  planSizes,
-  markGpuFailed,
-  BROWSER_MAX_SECONDS,
-  type VideoMeta,
-  type EngineChoice,
-  type Stage,
-  type Progress,
-} from "../lib/browserUpscale";
-import { strings, detectLang, formatDuration, type Lang, type Strings } from "../lib/i18n";
+import { AudioLines, Check, LogOut, MonitorPlay, Smartphone, Sun, Timer, Upload, Wand, type LucideIcon } from "lucide-react";
+import { readLocalMeta } from "../lib/browserUpscale";
+import { strings, detectLang, formatDuration, type Lang } from "../lib/i18n";
+import { AppIcon, Bar, Compare, Countdown, LangToggle, Logo, Loop, useOfferCountdown } from "./ui";
+import { Videos, formatSize, type Job } from "./videos";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 const MAX_BYTES = 1024 * 1024 * 1024;
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm|mkv|avi|mpe?g|3gp)$/i;
 
-type Job = {
-  id: string;
-  status: string;
-  progress: number;
-  progressMessage: string | null;
-  errorMessage: string | null;
-  inputFilename: string;
-  inputSize: number;
-  outputWidth: number | null;
-  outputHeight: number | null;
-  outputSize: number | null;
-  queuePosition: number | null;
-  createdAt: string;
-};
-
-type UploadResult = { inputKey: string; inputSize: number; inputFilename: string; meta: VideoMeta | null };
+type Billing = { enabled: boolean; credits: number; pack: { credits: number; price: number; oldPrice: number; currency: string } };
+type UploadResult = { inputKey: string; inputSize: number; inputFilename: string };
 type Picked = { file: File; meta: { width: number; height: number; duration: number } | null; reading: boolean };
-type Work =
-  | { phase: "upload"; pct: number }
-  | { phase: "process"; jobId: string; stage: Stage | null; progress: Progress | null }
-  | { phase: "finish"; jobId: string; pct: number };
+
+const DEFAULT_PACK: Billing["pack"] = { credits: 3, price: 0.99, oldPrice: 5.29, currency: "USD" };
 
 class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -62,7 +38,7 @@ function xhrUpload<T>(url: string, token: string, form: FormData, onProgress: (p
     xhr.onload = () => {
       let body: any = null;
       try { body = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300) resolve(body);
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as T);
       else reject(new ApiError(messageOf(body, ""), xhr.status));
     };
     xhr.onerror = () => reject(new ApiError("", 0));
@@ -70,45 +46,17 @@ function xhrUpload<T>(url: string, token: string, form: FormData, onProgress: (p
   });
 }
 
-function formatSize(bytes: number) {
-  if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
-  if (bytes >= 1e6) return (bytes / 1e6).toFixed(1) + " MB";
-  return Math.max(1, Math.round(bytes / 1e3)) + " KB";
-}
+const money = (n: number, currency: string) => (currency === "USD" ? `$${n.toFixed(2)}` : `${n.toFixed(2)} ${currency}`);
 
-function parseProgress(message: string | null): Progress | null {
-  if (!message || message[0] !== "{") return null;
-  try {
-    const p = JSON.parse(message);
-    return typeof p.done === "number" && typeof p.total === "number" ? p : null;
-  } catch {
-    return null;
-  }
-}
+const evenSize = (n: number) => {
+  const r = Math.round(n);
+  return r % 2 === 0 ? r : r + 1;
+};
 
-function Bar({ pct, tone = "blue" }: { pct: number; tone?: "blue" | "green" }) {
-  return (
-    <div className="bg-gray-800 rounded-full h-2 overflow-hidden">
-      <div
-        className={`${tone === "green" ? "bg-green-500" : "bg-blue-500"} h-full transition-all duration-500`}
-        style={{ width: `${Math.min(100, Math.max(2, pct))}%` }}
-      />
-    </div>
-  );
-}
-
-function LangToggle({ lang, onChange }: { lang: Lang; onChange: (l: Lang) => void }) {
-  return (
-    <div className="flex bg-gray-800 rounded-lg p-0.5 text-xs">
-      {(["az", "en"] as Lang[]).map((l) => (
-        <button
-          key={l}
-          onClick={() => onChange(l)}
-          className={`px-2.5 py-1 rounded-md font-medium transition ${lang === l ? "bg-gray-600 text-white" : "text-gray-400 hover:text-white"}`}
-        >{l.toUpperCase()}</button>
-      ))}
-    </div>
-  );
+// Mirrors the server: the video is fitted into 1080x1920 (or 1920x1080).
+function tiktokSize(w: number, h: number) {
+  const scale = Math.min(1080 / Math.min(w, h), 1920 / Math.max(w, h));
+  return { outW: evenSize(w * scale), outH: evenSize(h * scale) };
 }
 
 export default function Home() {
@@ -124,24 +72,26 @@ export default function Home() {
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
-  const [engine, setEngine] = useState<EngineChoice | null>(null);
-  const [cloudMax, setCloudMax] = useState(60);
+  const [maxSeconds, setMaxSeconds] = useState(600);
+  const [billing, setBilling] = useState<Billing | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [picked, setPicked] = useState<Picked | null>(null);
-  const [work, setWork] = useState<Work | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [buying, setBuying] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
+  const uploading = uploadPct !== null;
+  const offerLeft = useOfferCountdown();
 
   useEffect(() => {
     setLang(detectLang());
     setToken(localStorage.getItem("token"));
     setReady(true);
-    chooseEngine().then(setEngine).catch(() => setEngine({ mode: "cloud", reason: "unsupported" }));
   }, []);
 
   useEffect(() => {
@@ -158,6 +108,7 @@ export default function Home() {
     localStorage.removeItem("token");
     setJobs([]);
     setPicked(null);
+    setBilling(null);
   }, []);
 
   const api = useCallback(async (path: string, init?: { method?: string; body?: unknown }) => {
@@ -184,25 +135,45 @@ export default function Home() {
     if (!tokenRef.current) return;
     try { setJobs(await api("/api/jobs")); } catch {}
   }, [api]);
+  const fetchBilling = useCallback(async () => {
+    if (!tokenRef.current) return;
+    try { setBilling(await api("/api/billing")); } catch {}
+  }, [api]);
 
   const hasActive = jobs.some((j) => j.status !== "COMPLETED" && j.status !== "FAILED");
   useEffect(() => {
     if (!token) return;
     fetchJobs();
-    api("/api/jobs/limits").then((l) => l?.cloudMaxSeconds && setCloudMax(l.cloudMaxSeconds)).catch(() => {});
-  }, [token, fetchJobs, api]);
+    api("/api/jobs/limits").then((l) => l?.tiktokMaxSeconds && setMaxSeconds(l.tiktokMaxSeconds)).catch(() => {});
+
+    // Returning from the payment page: confirm the payment before showing the balance.
+    const params = new URLSearchParams(location.search);
+    if (params.get("payment") === "return") {
+      history.replaceState(null, "", location.pathname);
+      api("/api/billing/sync", { body: {} })
+        .then((b: Billing) => { setBilling(b); setNotice(b.credits > 0 ? t.payDone(b.credits) : t.payPending); })
+        .catch(() => fetchBilling());
+    } else {
+      fetchBilling();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, fetchJobs, fetchBilling, api]);
   useEffect(() => {
     if (!token) return;
-    const interval = setInterval(fetchJobs, hasActive ? 3000 : 15000);
+    const interval = setInterval(fetchJobs, hasActive ? 1500 : 15000);
     return () => clearInterval(interval);
   }, [token, hasActive, fetchJobs]);
+  // A failed video is refunded, so the balance can change when a job settles.
+  useEffect(() => {
+    if (!hasActive) fetchBilling();
+  }, [hasActive, fetchBilling]);
 
   useEffect(() => {
-    if (!work) return;
+    if (!uploading) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [work]);
+  }, [uploading]);
 
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
@@ -227,24 +198,18 @@ export default function Home() {
     }
   }
 
-  // A file this browser cannot decode locally can still be processed in the cloud.
-  const mode: "browser" | "cloud" =
-    engine?.mode === "browser" && !(picked && !picked.reading && !picked.meta) ? "browser" : "cloud";
-
   function validate(p: Picked | null): string {
     if (!p) return "";
     if (p.file.size > MAX_BYTES) return t.tooBig;
     if (!p.file.type.startsWith("video/") && !VIDEO_EXT.test(p.file.name)) return t.notVideo;
-    if (p.meta) {
-      if (mode === "cloud" && p.meta.duration > cloudMax) return t.tooLongCloud(cloudMax);
-      if (mode === "browser" && p.meta.duration > BROWSER_MAX_SECONDS) return t.tooLongBrowser(BROWSER_MAX_SECONDS);
-    }
+    if (p.meta && p.meta.duration > maxSeconds) return t.tooLong(maxSeconds);
     return "";
   }
   const pickedError = validate(picked);
+  const outOfCredits = !!billing?.enabled && billing.credits <= 0;
 
   async function pick(file: File | undefined | null) {
-    if (!file || work) return;
+    if (!file || uploading) return;
     setError("");
     setNotice("");
     setPicked({ file, meta: null, reading: true });
@@ -252,99 +217,47 @@ export default function Home() {
     setPicked((cur) => (cur?.file === file ? { file, meta, reading: false } : cur));
   }
 
-  async function runInBrowser(jobId: string, file: File, meta: VideoMeta) {
-    const controller = new AbortController();
-    let lastMessage = "";
-    let lastPct = 0;
-    let takenOver = false;
-    let gpuPhase = true;
-    const beat = async () => {
-      try {
-        const r = await api(`/api/jobs/${jobId}/progress`, { body: { progress: Math.min(98, lastPct), message: lastMessage } });
-        if (r?.takenOver) {
-          takenOver = true;
-          controller.abort();
-        }
-      } catch {}
-    };
-    const heartbeat = setInterval(beat, 10_000);
-    const wakeLock = await (navigator as any).wakeLock?.request("screen").catch(() => null);
-
-    const toCloud = async () => {
-      await api(`/api/jobs/${jobId}/fallback`, { body: {} }).catch(() => {});
-      setNotice(t.movedToCloud);
-    };
-
+  async function buy() {
+    if (buying) return;
+    setError("");
+    setBuying(true);
     try {
-      setWork({ phase: "process", jobId, stage: null, progress: null });
-      const blob = await upscaleInBrowser(file, meta, {
-        signal: controller.signal,
-        onStage: (stage) => setWork({ phase: "process", jobId, stage, progress: null }),
-        onProgress: (progress) => {
-          lastPct = (progress.done / progress.total) * 100;
-          lastMessage = JSON.stringify(progress);
-          setWork({ phase: "process", jobId, stage: null, progress });
-        },
-      });
-
-      gpuPhase = false;
-      lastPct = 98;
-      setWork({ phase: "finish", jobId, pct: 0 });
-      const form = new FormData();
-      form.append("video", blob, "upscaled.mp4");
-      await xhrUpload(`${API}/api/jobs/${jobId}/result`, tokenRef.current!, form, (pct) => setWork({ phase: "finish", jobId, pct }));
+      const data = await api("/api/billing/checkout", { body: { language: lang } });
+      window.location.assign(data.paymentUrl);
     } catch (e: any) {
-      if (takenOver) {
-        setNotice(t.movedToCloud);
-      } else {
-        // Only a failure of the GPU step itself means this device should use the cloud from now on.
-        const videoProblem = /decoded|Loading video|Reading a frame/i.test(String(e?.message));
-        if (gpuPhase && !videoProblem) {
-          markGpuFailed();
-          setEngine({ mode: "cloud", reason: "failed-before" });
-        }
-        await toCloud();
-      }
-    } finally {
-      clearInterval(heartbeat);
-      wakeLock?.release?.().catch(() => {});
-      setWork(null);
-      fetchJobs();
+      if (e.status === 503) setNotice(t.paySoon);
+      else setError(e.status === 0 ? t.networkError : t.payFailed);
+      setBuying(false);
     }
   }
 
   async function start() {
-    if (!picked || picked.reading || pickedError || work || !token) return;
+    if (!picked || picked.reading || pickedError || uploading || !token) return;
     const { file } = picked;
-    const useBrowser = mode === "browser";
     setError("");
     setNotice("");
-    setWork({ phase: "upload", pct: 0 });
-
-    let job: Job;
-    let up: UploadResult;
+    setUploadPct(0);
     try {
       const form = new FormData();
       form.append("video", file);
-      up = await xhrUpload<UploadResult>(`${API}/api/upload`, token, form, (pct) => setWork({ phase: "upload", pct }));
-      job = await api("/api/jobs", {
-        body: { inputKey: up.inputKey, inputSize: up.inputSize, inputFilename: up.inputFilename, clientSide: useBrowser && !!up.meta },
-      });
+      const up = await xhrUpload<UploadResult>(`${API}/api/upload`, token, form, setUploadPct);
+      await api("/api/jobs", { body: { inputKey: up.inputKey, inputSize: up.inputSize, inputFilename: up.inputFilename, kind: "tiktok" } });
+      setPicked(null);
+      if (fileRef.current) fileRef.current.value = "";
+      setNotice(t.started);
+      document.getElementById("videos")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e: any) {
-      setWork(null);
       if (e.status === 0) setError(t.networkError);
-      else if (/up to \d+ seconds/i.test(e.message)) setError(t.tooLongCloud(cloudMax));
+      else if (e.status === 402) setError(t.noCredits);
+      else if (/up to \d+ seconds/i.test(e.message)) setError(t.tooLong(maxSeconds));
       else if (/not supported|could not be read/i.test(e.message)) setError(t.notVideo);
       else if (e.status === 413) setError(t.tooBig);
       else setError(t.uploadFailed);
-      return;
+    } finally {
+      setUploadPct(null);
+      fetchJobs();
+      fetchBilling();
     }
-
-    setPicked(null);
-    if (fileRef.current) fileRef.current.value = "";
-    fetchJobs();
-    if (useBrowser && up.meta) await runInBrowser(job.id, file, up.meta);
-    else setWork(null);
   }
 
   async function download(jobId: string) {
@@ -352,8 +265,8 @@ export default function Home() {
     try {
       const data = await api(`/api/download/${jobId}`);
       const url = data.url.startsWith("/") ? `${API}${data.url}` : data.url;
-      if (work) {
-        // A hidden frame downloads without leaving the page while a video is still processing here.
+      if (uploading) {
+        // A hidden frame downloads without leaving the page while an upload is still running.
         const frame = document.createElement("iframe");
         frame.style.display = "none";
         frame.src = url;
@@ -370,269 +283,269 @@ export default function Home() {
   }
 
   async function remove(jobId: string) {
-    if (!confirm(t.removeConfirm)) return;
+    if (!confirm(t.removeConfirm)) return false;
     await api(`/api/jobs/${jobId}`, { method: "DELETE" }).catch(() => {});
     fetchJobs();
+    return true;
   }
 
-  if (!ready) return <div className="min-h-screen" />;
-
-  if (!token) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="w-full max-w-sm">
-          <div className="flex justify-end mb-3"><LangToggle lang={lang} onChange={changeLang} /></div>
-          <form onSubmit={handleAuth} className="bg-gray-900 rounded-2xl p-8 border border-gray-800">
-            <h1 className="text-2xl font-bold mb-1 text-center">Upscale</h1>
-            <p className="text-gray-400 text-sm text-center mb-6">{t.tagline}</p>
-
-            <div className="flex mb-4 bg-gray-800 rounded-lg p-1">
-              {(["login", "register"] as const).map((m) => (
-                <button
-                  key={m} type="button"
-                  onClick={() => { setAuthMode(m); setAuthError(""); }}
-                  className={`flex-1 py-2 rounded-md text-sm font-medium transition ${authMode === m ? "bg-gray-700 text-white" : "text-gray-400"}`}
-                >{m === "login" ? t.login : t.register}</button>
-              ))}
-            </div>
-
-            {authMode === "register" && (
-              <input
-                type="text" placeholder={t.name} value={name} required autoComplete="name"
-                onChange={(e) => setName(e.target.value)}
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 mb-3 text-base focus:outline-none focus:border-blue-500"
-              />
-            )}
-            <input
-              type="email" placeholder={t.email} value={email} required autoComplete="email"
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 mb-3 text-base focus:outline-none focus:border-blue-500"
-            />
-            <input
-              type="password" placeholder={t.password} value={password} required
-              minLength={authMode === "register" ? 8 : undefined}
-              autoComplete={authMode === "register" ? "new-password" : "current-password"}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-base focus:outline-none focus:border-blue-500"
-            />
-            {authMode === "register" && <p className="text-gray-500 text-xs mt-1.5">{t.passwordHint}</p>}
-
-            {authError && <p className="text-red-400 text-sm mt-3" role="alert">{authError}</p>}
-
-            <button
-              type="submit" disabled={authBusy}
-              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 py-3 rounded-lg font-medium transition mt-4"
-            >{authMode === "login" ? t.login : t.register}</button>
-          </form>
-        </div>
-      </div>
-    );
+  function goAuth(mode: "login" | "register") {
+    setAuthMode(mode);
+    setAuthError("");
+    document.getElementById("auth")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => document.getElementById("auth-email")?.focus({ preventScroll: true }), 350);
   }
 
-  const sizes = picked?.meta ? planSizes(picked.meta.width, picked.meta.height) : null;
-  const eta = (p: Progress | null) => (p && p.done > 1 ? t.left(formatDuration(t, p.etaSec)) : "");
-  const stageText = (s: Stage | null) =>
-    s === "engine" ? t.stageEngine : s === "model" ? t.stageModel : s === "video" ? t.stageVideo : t.stageFirst;
+  if (!ready) return <div className="min-h-dvh" />;
+
+  const pack = billing?.pack || DEFAULT_PACK;
+  const price = money(pack.price, pack.currency);
+  const off = Math.round((1 - pack.price / pack.oldPrice) * 100);
+  const sizes = picked?.meta ? tiktokSize(picked.meta.width, picked.meta.height) : null;
+  const nav = [
+    { label: t.navExamples, href: "#examples" },
+    ...(token ? [{ label: t.navVideos, href: "#videos" }] : []),
+    { label: t.navPrice, href: "#offer" },
+  ];
+  const features: [LucideIcon, string, string, string][] = [
+    [Timer, "bg-sun", t.feat1, t.feat1d],
+    [Smartphone, "bg-sky", t.feat2, t.feat2d],
+    [MonitorPlay, "bg-iris", t.feat3, t.feat3d],
+    [Sun, "bg-ember", t.feat4, t.feat4d],
+    [Wand, "bg-rose", t.feat5, t.feat5d],
+    [AudioLines, "bg-ok", t.feat6, t.feat6d],
+  ];
+  const examples = [
+    { id: "city", title: t.ex1, desc: t.ex1d, tint: "from-[#1c2a5a]" },
+    { id: "flower", title: t.ex2, desc: t.ex2d, tint: "from-[#4a1f5c]" },
+    { id: "style", title: t.ex3, desc: t.ex3d, tint: "from-[#5a3a12]" },
+  ];
+
+  const buyButton = (className: string) => (
+    <button onClick={token ? buy : () => goAuth("register")} disabled={buying} className={`btn btn-primary ${className}`}>
+      {t.priceBuy(pack.credits, price)}
+    </button>
+  );
 
   return (
-    <div className="min-h-screen p-4 md:p-8 max-w-3xl mx-auto">
-      <header className="flex justify-between items-center mb-8 gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold">Upscale</h1>
-          <p className="text-gray-400 text-sm">{t.tagline}</p>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <LangToggle lang={lang} onChange={changeLang} />
-          <button onClick={logout} className="text-gray-400 hover:text-white text-sm transition">{t.logout}</button>
+    <div className="min-h-dvh" id="top">
+      <header className="sticky top-0 z-40 bg-canvas/80 backdrop-blur-md border-b border-line">
+        <div className="max-w-[1180px] mx-auto px-4 md:px-8 h-14 flex items-center gap-6">
+          <a href="#top" aria-label="Miqyas"><Logo /></a>
+          <nav className="hidden md:flex items-center gap-1 text-sm">
+            {nav.map((n) => (
+              <a key={n.href} href={n.href} className="px-3 h-8 inline-flex items-center rounded-full text-dim hover:text-fg hover:bg-raised transition-colors">{n.label}</a>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            {token && billing?.enabled && <span className="hidden sm:inline text-sm text-dim tabular-nums mr-1">{t.balance(billing.credits)}</span>}
+            <LangToggle lang={lang} onChange={changeLang} />
+            {token ? (
+              <a href="#offer" className="btn btn-primary h-8 px-3.5 text-xs hidden sm:inline-flex">-{off}%</a>
+            ) : (
+              <>
+                <button onClick={() => goAuth("login")} className="btn btn-quiet h-8 px-3.5 text-xs hidden sm:inline-flex">{t.login}</button>
+                <button onClick={() => goAuth("register")} className="btn btn-primary h-8 px-3.5 text-xs">{t.register}</button>
+              </>
+            )}
+            {token && <button onClick={logout} aria-label={t.logout} title={t.logout} className="btn h-8 w-8 px-0 text-dim hover:text-fg hover:bg-raised"><LogOut size={16} /></button>}
+          </div>
         </div>
       </header>
 
-      <section className="bg-gray-900 rounded-2xl p-5 md:p-6 border border-gray-800 mb-8">
-        <input
-          ref={fileRef} type="file" accept="video/*" className="hidden"
-          onChange={(e) => pick(e.target.files?.[0])}
-        />
-
-        {!work && !picked && (
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
-            className={`w-full border-2 border-dashed rounded-xl py-12 px-4 text-center transition ${dragging ? "border-blue-500 bg-blue-500/10" : "border-gray-700 hover:border-gray-500"}`}
-          >
-            <svg className="mx-auto mb-3 text-gray-500" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 16V4m0 0l-4 4m4-4l4 4" /><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
-            </svg>
-            <p className="font-medium">{t.dropTitle}</p>
-            <p className="text-gray-500 text-sm mt-1">{t.dropHint}</p>
-          </button>
-        )}
-
-        {!work && picked && (
-          <div>
-            <div className="flex items-start justify-between gap-3 bg-gray-800/60 rounded-xl p-4">
-              <div className="min-w-0">
-                <p className="font-medium text-sm truncate">{picked.file.name}</p>
-                <p className="text-gray-400 text-xs mt-1">
-                  {formatSize(picked.file.size)}
-                  {picked.reading && ` · ${t.reading}`}
-                  {picked.meta && ` · ${formatDuration(t, picked.meta.duration)}`}
+      <main className="max-w-[1180px] mx-auto px-4 md:px-8 pt-5 pb-16">
+        <section id="offer" className="panel relative overflow-hidden scroll-mt-20">
+          <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+            <div className="blob-a absolute -left-[10%] top-[10%] w-[55%] h-[120%] rounded-full bg-iris/60 blur-[90px]" />
+            <div className="blob-b absolute right-[-8%] -top-[30%] w-[50%] h-[110%] rounded-full bg-ember/60 blur-[90px]" />
+            <div className="blob-a absolute left-[35%] bottom-[-60%] w-[45%] h-[110%] rounded-full bg-sky/50 blur-[90px]" />
+            <div className="absolute inset-0 bg-black/35" />
+          </div>
+          <div className="relative grid gap-6 md:grid-cols-[auto_1fr] md:items-center px-5 py-8 md:px-12 md:py-12">
+            <div className="promo-pop justify-self-center md:justify-self-start">
+              <div className="mark font-semibold leading-[0.95] text-[5.5rem] md:text-[9.5rem] px-[0.14em] py-[0.04em] tabular-nums shadow-[10px_10px_0_0_rgb(0_0_0/0.55)]">-{off}%</div>
+            </div>
+            <div className="text-center md:text-left md:pl-6">
+              <p className="text-lg md:text-2xl font-medium uppercase">{t.offerLead}</p>
+              <p className="mt-2 text-3xl md:text-5xl font-semibold uppercase leading-[1.08]">
+                {t.offerFor(pack.credits)} <span className="mark bg-white promo-wiggle">{price}</span>
+              </p>
+              <p className="mt-3 text-base md:text-xl font-medium uppercase text-white/85">
+                <span className="line-through decoration-2 decoration-ember">{money(pack.oldPrice, pack.currency)}</span> {t.offerInstead}
+              </p>
+              {offerLeft !== null && offerLeft > 0 && (
+                <p className="mt-5 text-xl md:text-3xl font-semibold uppercase flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-2">
+                  <span>{t.offerEnds}</span>
+                  <Countdown seconds={offerLeft} />
                 </p>
-                {sizes && picked.meta && (
-                  <p className="text-xs mt-2">
-                    <span className="text-gray-400">{picked.meta.width}×{picked.meta.height}</span>
-                    <span className="text-gray-500 mx-2">→</span>
-                    <span className="text-green-400 font-medium">{sizes.outW}×{sizes.outH} · 4K</span>
-                  </p>
-                )}
+              )}
+              <div className="mt-6 flex flex-wrap items-center justify-center md:justify-start gap-x-4 gap-y-3">
+                {buyButton("h-12 px-8 text-[15px]")}
+                <span className="text-white/75 text-sm flex items-center gap-1.5"><Check size={15} className="text-ok" />{t.priceNote}</span>
               </div>
-              <button onClick={() => fileRef.current?.click()} className="text-blue-400 hover:text-blue-300 text-xs whitespace-nowrap">{t.chooseOther}</button>
+            </div>
+          </div>
+        </section>
+
+        <section className="grid gap-8 lg:grid-cols-[1fr_340px] lg:gap-12 items-start mt-12">
+          <div>
+            <h1 className="text-[2rem] md:text-5xl leading-[1.05] font-[450] text-balance">{t.heroTitle}</h1>
+            <p className="text-dim text-base leading-relaxed mt-4 max-w-[52ch]">{t.heroSub}</p>
+
+            <div className="panel p-3 mt-7">
+              {!token ? (
+                <form onSubmit={handleAuth} id="auth" className="p-2 scroll-mt-24">
+                  <p className="text-lg font-medium mb-4">{t.authLead}</p>
+                  <div className="flex mb-3 bg-raised border border-line rounded-full p-0.5">
+                    {(["login", "register"] as const).map((m) => (
+                      <button
+                        key={m} type="button" aria-pressed={authMode === m}
+                        onClick={() => { setAuthMode(m); setAuthError(""); }}
+                        className={`flex-1 h-9 rounded-full text-sm font-medium transition-colors ${authMode === m ? "bg-white text-black" : "text-dim hover:text-fg"}`}
+                      >{m === "login" ? t.login : t.register}</button>
+                    ))}
+                  </div>
+                  <div className="space-y-2.5">
+                    {authMode === "register" && (
+                      <input type="text" placeholder={t.name} aria-label={t.name} value={name} required autoComplete="name" onChange={(e) => setName(e.target.value)} className="field" />
+                    )}
+                    <input id="auth-email" type="email" placeholder={t.email} aria-label={t.email} value={email} required autoComplete="email" onChange={(e) => setEmail(e.target.value)} className="field" />
+                    <input
+                      type="password" placeholder={t.password} aria-label={t.password} value={password} required
+                      minLength={authMode === "register" ? 8 : undefined}
+                      autoComplete={authMode === "register" ? "new-password" : "current-password"}
+                      onChange={(e) => setPassword(e.target.value)} className="field"
+                    />
+                  </div>
+                  {authMode === "register" && <p className="text-faint text-xs mt-2">{t.passwordHint}</p>}
+                  {authError && <p className="text-bad text-sm mt-3" role="alert">{authError}</p>}
+                  <button type="submit" disabled={authBusy} className="btn btn-primary w-full h-12 mt-4 text-[15px]">
+                    {authMode === "login" ? t.login : t.register}
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+
+                  {!uploading && !picked && (
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
+                      className={`w-full rounded-[14px] border border-dashed py-12 px-4 text-center transition-colors ${dragging ? "border-white bg-raised" : "border-line-strong hover:bg-raised"}`}
+                    >
+                      <span className="btn btn-primary h-12 px-7 text-[15px] pointer-events-none"><Upload size={17} />{t.dropTitle}</span>
+                      <span className="block text-faint text-sm mt-4">{t.dropHint}</span>
+                    </button>
+                  )}
+
+                  {!uploading && picked && (
+                    <div className="p-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <AppIcon tile="tiktok" size={40} />
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{picked.file.name}</p>
+                            <p className="text-faint text-sm mt-0.5">
+                              {[formatSize(picked.file.size), picked.reading ? t.reading : picked.meta ? formatDuration(t, picked.meta.duration) : ""].filter(Boolean).join(", ")}
+                            </p>
+                          </div>
+                        </div>
+                        <button onClick={() => fileRef.current?.click()} className="btn btn-quiet h-8 px-3 text-xs">{t.chooseOther}</button>
+                      </div>
+
+                      {sizes && picked.meta && (
+                        <div className="mt-4 flex items-center justify-between gap-3 bg-raised rounded-[14px] px-4 py-3 tabular-nums text-sm">
+                          <span className="text-dim">{picked.meta.width}×{picked.meta.height}</span>
+                          <span className="h-px flex-1 bg-line-strong" aria-hidden="true" />
+                          <span className="font-medium">{sizes.outW}×{sizes.outH}</span>
+                        </div>
+                      )}
+
+                      {pickedError && <p className="text-bad text-sm mt-4" role="alert">{pickedError}</p>}
+                      {!pickedError && outOfCredits && <p className="text-warn text-sm mt-4">{t.noCredits}</p>}
+
+                      {outOfCredits ? buyButton("w-full h-12 mt-5 text-[15px]") : (
+                        <button onClick={start} disabled={picked.reading || !!pickedError} className="btn btn-primary w-full h-12 mt-5 text-[15px]">{t.start}</button>
+                      )}
+                    </div>
+                  )}
+
+                  {uploading && (
+                    <div className="p-3" aria-live="polite">
+                      <div className="flex items-end justify-between gap-3">
+                        <span className="text-dim text-sm pb-1.5">{t.stepUpload}</span>
+                        <span className="text-5xl font-medium tabular-nums leading-none">{uploadPct}<span className="text-2xl text-faint">%</span></span>
+                      </div>
+                      <div className="mt-4"><Bar pct={uploadPct ?? 0} /></div>
+                      <p className="text-warn text-sm mt-3">{t.uploadNote}</p>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
-            {pickedError ? (
-              <p className="text-red-400 text-sm mt-3" role="alert">{pickedError}</p>
-            ) : (
-              <div className="mt-3 text-xs text-gray-400">
-                <span className={`inline-block px-2 py-0.5 rounded-md mr-2 font-medium ${mode === "browser" ? "bg-green-900/40 text-green-400" : "bg-blue-900/40 text-blue-300"}`}>
-                  {mode === "browser" ? t.modeBrowserTitle : t.modeCloudTitle}
-                </span>
-                {mode === "browser"
-                  ? t.modeBrowserDesc
-                  : engine?.mode === "cloud" && engine.reason === "mobile"
-                    ? `${t.modeCloudDesc(cloudMax)} ${t.modeCloudMobile}`
-                    : t.modeCloudDesc(cloudMax)}
+            {error && (
+              <div className="mt-3 flex justify-between items-start gap-3 rounded-[14px] border border-bad/30 bg-bad/10 px-4 py-3 text-sm" role="alert">
+                <span>{error}</span>
+                <button onClick={() => setError("")} className="text-dim hover:text-fg text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
               </div>
             )}
-
-            <button
-              onClick={start}
-              disabled={picked.reading || !!pickedError || !engine}
-              className="w-full mt-4 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 py-3 rounded-lg font-medium transition"
-            >{t.start}</button>
+            {notice && (
+              <div className="mt-3 flex justify-between items-start gap-3 rounded-[14px] border border-line bg-raised px-4 py-3 text-sm" role="status">
+                <span>{notice}</span>
+                <button onClick={() => setNotice("")} className="text-dim hover:text-fg text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
+              </div>
+            )}
           </div>
-        )}
 
-        {work && (
-          <div aria-live="polite">
-            <div className="flex justify-between text-sm mb-2">
-              <span className="font-medium">
-                {work.phase === "upload" ? t.stepUpload : work.phase === "process" ? t.stepProcess : t.stepFinish}
-              </span>
-              <span className="text-gray-300">
-                {work.phase === "upload" && `${work.pct}%`}
-                {work.phase === "process" && work.progress && `${Math.floor((work.progress.done / work.progress.total) * 100)}%`}
-                {work.phase === "finish" && `${work.pct}%`}
-              </span>
-            </div>
-            <Bar pct={work.phase === "process" ? (work.progress ? (work.progress.done / work.progress.total) * 100 : 0) : work.pct} />
-            <p className="text-gray-400 text-xs mt-2 min-h-4">
-              {work.phase === "process" && !work.progress && stageText(work.stage)}
-              {work.phase === "process" && work.progress && [t.frames(work.progress.done, work.progress.total), eta(work.progress)].filter(Boolean).join(" · ")}
-            </p>
-            {work.phase !== "upload" && <p className="text-yellow-500/90 text-xs mt-1">{t.keepOpen}</p>}
+          <div className="max-w-[340px] w-full mx-auto">
+            <Compare
+              before="480p" after="1080p" hint={t.compareHint}
+              samples={[{ id: "face", label: t.sampleFace }, { id: "eye", label: t.sampleEye }, { id: "cat", label: t.sampleCat }]}
+            />
+            <p className="text-faint text-xs mt-3">{t.compareNote}</p>
           </div>
-        )}
+        </section>
 
-        {error && (
-          <div className="mt-4 flex justify-between gap-3 bg-red-950/50 border border-red-900/60 rounded-lg px-4 py-3 text-sm text-red-300" role="alert">
-            <span>{error}</span>
-            <button onClick={() => setError("")} className="text-red-400 hover:text-red-200 text-xs whitespace-nowrap">{t.dismiss}</button>
+        {token && <Videos jobs={jobs} t={t} api={API} downloading={downloading} onDownload={download} onRemove={remove} />}
+
+        <section className="mt-14">
+          <h2 className="text-2xl font-[450] mb-4">{t.featTitle}</h2>
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+            {features.map(([Icon, bg, title, desc]) => (
+              <div key={title} className="bg-raised border border-line rounded-2xl p-4">
+                <span className={`inline-flex items-center justify-center w-9 h-9 rounded-[10px] text-black ${bg}`}><Icon size={19} strokeWidth={2.2} /></span>
+                <p className="font-medium mt-6">{title}</p>
+                <p className="text-dim text-sm mt-0.5">{desc}</p>
+              </div>
+            ))}
           </div>
-        )}
-        {notice && (
-          <div className="mt-4 flex justify-between gap-3 bg-blue-950/50 border border-blue-900/60 rounded-lg px-4 py-3 text-sm text-blue-200" role="status">
-            <span>{notice}</span>
-            <button onClick={() => setNotice("")} className="text-blue-300 hover:text-white text-xs whitespace-nowrap">{t.dismiss}</button>
+        </section>
+
+        <section id="examples" className="mt-14 scroll-mt-20">
+          <h2 className="text-2xl font-[450] mb-4">{t.examplesTitle}</h2>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {examples.map((ex) => (
+              <div key={ex.id} className="relative overflow-hidden rounded-[20px] border border-line aspect-[4/5] sm:aspect-[3/4]">
+                <Loop src={`/demo/${ex.id}.mp4`} poster={`/demo/${ex.id}.jpg`} className="absolute inset-0 w-full h-full object-cover" />
+                <div className={`absolute inset-0 bg-gradient-to-t ${ex.tint} via-transparent to-transparent`} />
+                <div className="absolute inset-x-0 bottom-0 p-5">
+                  <p className="text-2xl font-medium">{ex.title}</p>
+                  <p className="text-white/75 text-sm mt-1">{ex.desc}</p>
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-      </section>
+        </section>
 
-      <section>
-        <h2 className="font-semibold mb-4">{t.jobs}</h2>
-        {jobs.length === 0 ? (
-          <p className="text-gray-500 text-sm">{t.noJobs}</p>
-        ) : (
-          <div className="space-y-3">
-            {jobs.map((job) => <JobCard key={job.id} job={job} t={t} cloudMax={cloudMax} local={work && "jobId" in work && work.jobId === job.id} downloading={downloading === job.id} onDownload={download} onRemove={remove} />)}
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function JobCard({ job, t, cloudMax, local, downloading, onDownload, onRemove }: {
-  job: Job;
-  t: Strings;
-  cloudMax: number;
-  local: boolean | null;
-  downloading: boolean;
-  onDownload: (id: string) => void;
-  onRemove: (id: string) => void;
-}) {
-  const done = job.status === "COMPLETED";
-  const failed = job.status === "FAILED";
-  const queued = job.status === "PENDING";
-  const finishing = job.status === "ENCODING";
-  const progress = parseProgress(job.progressMessage);
-
-  const label = done ? t.stDone : failed ? t.stFailed : queued
-    ? (job.queuePosition && job.queuePosition > 1 ? t.stQueuedPos(job.queuePosition) : t.stQueued)
-    : finishing ? t.stFinishing : t.stProcessing;
-  const tone = done ? "bg-green-900/40 text-green-400" : failed ? "bg-red-900/40 text-red-400" : queued ? "bg-gray-800 text-gray-300" : "bg-blue-900/40 text-blue-300";
-
-  return (
-    <div className="bg-gray-900 rounded-xl p-4 border border-gray-800">
-      <div className="flex justify-between items-start gap-3">
-        <div className="min-w-0">
-          <p className="font-medium text-sm truncate">{job.inputFilename}</p>
-          <p className="text-gray-500 text-xs mt-0.5">{formatSize(job.inputSize)} · {new Date(job.createdAt).toLocaleString()}</p>
-        </div>
-        <span className={`text-xs font-medium px-2 py-1 rounded-md whitespace-nowrap ${tone}`}>{label}</span>
-      </div>
-
-      {!done && !failed && !queued && (
-        <div className="mt-3">
-          {local ? (
-            <p className="text-gray-400 text-xs">{t.inThisTab}</p>
-          ) : (
-            <>
-              <Bar pct={finishing ? 99 : job.progress} />
-              <p className="text-gray-400 text-xs mt-1.5">
-                {progress
-                  ? [t.frames(progress.done, progress.total), progress.done > 1 ? t.left(formatDuration(t, progress.etaSec)) : ""].filter(Boolean).join(" · ")
-                  : `${Math.round(job.progress)}%`}
-              </p>
-            </>
-          )}
-        </div>
-      )}
-
-      {failed && (
-        <div className="mt-3 flex justify-between items-center gap-3">
-          <p className="text-red-300/90 text-xs">
-            {/longer than \d+ seconds|up to \d+s/i.test(job.errorMessage || "") ? t.failedTooLong(cloudMax) : t.failedGeneric}
-          </p>
-          <button onClick={() => onRemove(job.id)} className="text-gray-500 hover:text-red-400 text-xs whitespace-nowrap">{t.remove}</button>
-        </div>
-      )}
-
-      {done && (
-        <div className="mt-3 flex justify-between items-center gap-3">
-          <span className="text-gray-400 text-xs">
-            {job.outputWidth}×{job.outputHeight}{job.outputSize ? ` · ${formatSize(job.outputSize)}` : ""}
-          </span>
-          <div className="flex items-center gap-3">
-            <button onClick={() => onRemove(job.id)} className="text-gray-500 hover:text-red-400 text-xs">{t.remove}</button>
-            <button
-              onClick={() => onDownload(job.id)} disabled={downloading}
-              className="bg-green-600 hover:bg-green-700 disabled:opacity-60 px-4 py-2 rounded-lg text-sm font-medium transition"
-            >{downloading ? t.preparing : t.download}</button>
-          </div>
-        </div>
-      )}
+        <footer className="mt-12 flex items-center justify-between text-faint text-xs">
+          <span>Miqyas</span>
+          <span>{t.credit}</span>
+        </footer>
+      </main>
     </div>
   );
 }

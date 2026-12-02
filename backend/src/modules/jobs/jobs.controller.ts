@@ -39,7 +39,7 @@ export class JobsController {
   @Get('limits')
   @ApiOperation({ summary: 'Processing limits' })
   limits() {
-    return { cloudMaxSeconds: this.jobs.cloudMaxSeconds };
+    return { cloudMaxSeconds: this.jobs.cloudMaxSeconds, tiktokMaxSeconds: this.jobs.tiktokMaxSeconds };
   }
 
   @Get(':id')

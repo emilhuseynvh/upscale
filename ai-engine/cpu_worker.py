@@ -26,8 +26,8 @@ UPLOAD_DIR = os.getenv("UPLOAD_DIR", "/opt/upscale/uploads")
 OUTPUT_DIR = os.getenv("OUTPUT_DIR", "/opt/upscale/outputs")
 MODEL_PATH = os.getenv("MODEL_PATH", "/opt/upscale/models/realesr-general-x4v3.onnx")
 TARGET_SHORT_SIDE = int(os.getenv("TARGET_SHORT_SIDE", "2160"))
-# Caps CPU cost: larger inputs are downscaled to this short side before the 4x model.
-MAX_AI_INPUT = int(os.getenv("MAX_AI_INPUT", "720"))
+# AI time grows with input pixels, and 4x of 540p is exactly 4K: anything larger would be computed and thrown away.
+MAX_AI_INPUT = int(os.getenv("MAX_AI_INPUT", str(TARGET_SHORT_SIDE // 4)))
 THREADS = int(os.getenv("ORT_THREADS", str(os.cpu_count() or 4)))
 MAX_DURATION = float(os.getenv("MAX_DURATION_SEC", "60"))
 

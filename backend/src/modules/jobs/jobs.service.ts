@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  HttpException,
   Logger,
   OnModuleInit,
   OnModuleDestroy,
@@ -16,7 +17,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto, ClientProgressDto } from './dto/create-job.dto';
-import { probeVideo } from '../../common/video-probe';
+import { probeVideo, VideoMeta } from '../../common/video-probe';
+import { DownloadService } from '../download/download.service';
+import { BillingService } from '../billing/billing.service';
+import { tiktokArgs, runEncode } from '../../common/tiktok-encode';
 
 const run = promisify(execFile);
 
@@ -32,15 +36,21 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   private readonly uploadDir: string;
   private readonly outputDir: string;
   readonly cloudMaxSeconds: number;
+  readonly tiktokMaxSeconds: number;
+  // TikTok jobs are plain ffmpeg encodes: they run here one at a time and never wait behind AI jobs.
+  private tiktokChain: Promise<void> = Promise.resolve();
 
   constructor(
     private prisma: PrismaService,
     private config: ConfigService,
+    private billing: BillingService,
+    private downloads: DownloadService,
     @InjectQueue('video-upscale') private upscaleQueue: Queue,
   ) {
     this.uploadDir = config.get('UPLOAD_DIR', '/opt/upscale/uploads');
     this.outputDir = config.get('OUTPUT_DIR', '/opt/upscale/outputs');
     this.cloudMaxSeconds = Number(config.get('CLOUD_MAX_SECONDS', 60));
+    this.tiktokMaxSeconds = Number(config.get('TIKTOK_MAX_SECONDS', 600));
   }
 
   onModuleInit() {
@@ -60,6 +70,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const meta = await probeVideo(path.join(this.uploadDir, dto.inputKey)).catch(() => null);
+    if (dto.kind === 'tiktok') return this.createTiktok(userId, dto, meta);
     if (!dto.clientSide && meta && meta.duration > this.cloudMaxSeconds) {
       fs.rmSync(path.join(this.uploadDir, dto.inputKey), { force: true });
       throw new BadRequestException(
@@ -67,9 +78,11 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    const charged = await this.charge(userId, dto.inputKey);
     const job = await this.prisma.job.create({
       data: {
         userId,
+        charged,
         inputKey: dto.inputKey,
         inputFilename: dto.inputFilename,
         inputSize: BigInt(dto.inputSize),
@@ -87,6 +100,80 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
 
     if (!dto.clientSide) await this.enqueue(job);
     return this.serialize(job);
+  }
+
+  /** Takes one video from the balance; a no-op while payments are switched off. */
+  private async charge(userId: string, inputKey: string) {
+    if (!this.billing.enabled) return false;
+    const taken = await this.prisma.user.updateMany({
+      where: { id: userId, credits: { gt: 0 } },
+      data: { credits: { decrement: 1 } },
+    });
+    if (taken.count === 0) {
+      fs.rmSync(path.join(this.uploadDir, inputKey), { force: true });
+      throw new HttpException('No videos left', 402);
+    }
+    return true;
+  }
+
+  private async createTiktok(userId: string, dto: CreateJobDto, meta: VideoMeta | null) {
+    const inputPath = path.join(this.uploadDir, dto.inputKey);
+    const reject = (message: string) => {
+      fs.rmSync(inputPath, { force: true });
+      return new BadRequestException(message);
+    };
+    if (!meta) throw reject('This video could not be read');
+    if (meta.duration > this.tiktokMaxSeconds) {
+      throw reject(`TikTok mode supports videos up to ${this.tiktokMaxSeconds} seconds.`);
+    }
+
+    const charged = await this.charge(userId, dto.inputKey);
+    const job = await this.prisma.job.create({
+      data: {
+        userId,
+        charged,
+        kind: 'tiktok',
+        inputKey: dto.inputKey,
+        inputFilename: dto.inputFilename,
+        inputSize: BigInt(dto.inputSize),
+        inputWidth: meta.width,
+        inputHeight: meta.height,
+        duration: meta.duration,
+        fps: meta.fps,
+        outputKey: `output/${userId}/${Date.now()}_tiktok.mp4`,
+        status: 'UPSCALING',
+        startedAt: new Date(),
+      },
+    });
+    this.tiktokChain = this.tiktokChain.then(() => this.runTiktok(job.id, inputPath, job.outputKey!, meta));
+    return this.serialize(job);
+  }
+
+  private async runTiktok(jobId: string, inputPath: string, outputKey: string, meta: VideoMeta) {
+    const outPath = path.join(this.outputDir, outputKey);
+    try {
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      let lastSaved = 0;
+      await runEncode(tiktokArgs(inputPath, outPath, meta), meta.duration, (pct) => {
+        if (Date.now() - lastSaved < 1500) return;
+        lastSaved = Date.now();
+        this.prisma.job
+          .updateMany({ where: { id: jobId, status: 'UPSCALING' }, data: { progress: pct } })
+          .catch(() => {});
+      });
+      const out = await probeVideo(outPath);
+      await this.complete(jobId, {
+        outputKey,
+        width: out.width,
+        height: out.height,
+        duration: out.duration,
+        fileSize: fs.statSync(outPath).size,
+      });
+    } catch (e: any) {
+      this.logger.error(`TikTok job ${jobId} failed: ${e?.message || e}`);
+      fs.rmSync(outPath, { force: true });
+      await this.fail(jobId, 'Processing failed. Please try again.').catch(() => {});
+    }
   }
 
   private enqueue(job: { id: string; inputKey: string; outputKey: string | null }) {
@@ -108,7 +195,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     // Running jobs come first; waiting ones follow in the order they entered the queue (updatedAt is set then).
     const queue = waiting
       ? await this.prisma.job.findMany({
-          where: { clientSide: false, status: { in: [...ACTIVE] } },
+          where: { clientSide: false, kind: 'ai', status: { in: [...ACTIVE] } },
           orderBy: { updatedAt: 'asc' },
           select: { id: true, status: true },
         })
@@ -118,6 +205,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
 
     return jobs.map((j) => ({
       ...this.serialize(j),
+      ...(j.status === 'COMPLETED' ? this.downloads.viewLinks(j.id) : null),
       queuePosition: j.status === 'PENDING' ? position.get(j.id) ?? null : null,
     }));
   }
@@ -161,11 +249,20 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** A failed video is never paid for: the status flip is claimed once, and only that claim refunds. */
   async fail(jobId: string, error: string) {
-    await this.prisma.job.update({
-      where: { id: jobId },
+    const claimed = await this.prisma.job.updateMany({
+      where: { id: jobId, status: { notIn: ['FAILED', 'COMPLETED'] } },
       data: { status: 'FAILED', errorMessage: error, completedAt: new Date() },
     });
+    if (claimed.count === 0) return;
+    const job = await this.prisma.job.findUnique({ where: { id: jobId }, select: { userId: true, charged: true } });
+    if (job?.charged) {
+      await this.prisma.$transaction([
+        this.prisma.job.update({ where: { id: jobId }, data: { charged: false } }),
+        this.prisma.user.update({ where: { id: job.userId }, data: { credits: { increment: 1 } } }),
+      ]);
+    }
   }
 
   /** Heartbeat from the browser. `takenOver` tells the browser to stop: the server owns the job now. */
@@ -213,18 +310,15 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     for (const job of silent) await this.moveToCloud(job);
 
     // The server worker reports every few seconds; a long silence means the job is dead, so free the queue.
-    await this.prisma.job.updateMany({
+    const dead = await this.prisma.job.findMany({
       where: {
         clientSide: false,
         status: { in: ['UPSCALING', 'ENCODING'] },
         updatedAt: { lt: new Date(Date.now() - 15 * 60 * 1000) },
       },
-      data: {
-        status: 'FAILED',
-        errorMessage: 'Processing stopped unexpectedly. Please try again.',
-        completedAt: new Date(),
-      },
+      select: { id: true },
     });
+    for (const job of dead) await this.fail(job.id, 'Processing stopped unexpectedly. Please try again.');
   }
 
   async saveClientResult(jobId: string, userId: string, file: Express.Multer.File) {
@@ -289,7 +383,10 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
 
   private async deleteJobAndFiles(job: { id: string; inputKey: string; outputKey: string | null }) {
     fs.rmSync(path.join(this.uploadDir, job.inputKey), { force: true });
-    if (job.outputKey) fs.rmSync(path.join(this.outputDir, job.outputKey), { force: true });
+    if (job.outputKey) {
+      fs.rmSync(path.join(this.outputDir, job.outputKey), { force: true });
+      fs.rmSync(path.join(this.outputDir, `${job.outputKey}.jpg`), { force: true });
+    }
     await this.prisma.job.delete({ where: { id: job.id } });
   }
 

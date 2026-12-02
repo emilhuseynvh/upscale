@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsBoolean, Min, Max, MaxLength } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsBoolean, IsIn, Min, Max, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateJobDto {
@@ -19,6 +19,11 @@ export class CreateJobDto {
   @IsOptional()
   @IsBoolean()
   clientSide?: boolean;
+
+  @ApiProperty({ required: false, description: "'ai' upscales to 4K; 'tiktok' makes a clean 1080p file for TikTok" })
+  @IsOptional()
+  @IsIn(['ai', 'tiktok'])
+  kind?: 'ai' | 'tiktok';
 }
 
 export class ClientProgressDto {

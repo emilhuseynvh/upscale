@@ -17,9 +17,10 @@ type Ort = typeof import("onnxruntime-web");
 const MODEL_URL = "/models/realesr-general-x4v3.onnx";
 const ORT_BASE = "/ort/";
 const TARGET_SHORT_SIDE = 2160;
-// Larger inputs are downscaled first; 4x of 720p already exceeds 4K.
-const MAX_AI_INPUT = 720;
-const TILE = 360;
+// AI time grows with input pixels, and 4x of 540p is exactly 4K: anything larger would be computed and thrown away.
+const MAX_AI_INPUT = TARGET_SHORT_SIDE / 4;
+// Frames are split into equal tiles no larger than this, so a 960x540 frame is two tiles with little overlap.
+const MAX_TILE = 540;
 const PAD = 12;
 const CODECS = ["avc1.640034", "avc1.640033", "avc1.4d0034"];
 const GPU_FAIL_KEY = "upscale.gpuFailedAt";
@@ -224,10 +225,12 @@ async function upscaleFrame(
   dst: Uint8ClampedArray,
 ) {
   const outW = inW * 4;
-  for (let y0 = 0; y0 < inH; y0 += TILE) {
-    for (let x0 = 0; x0 < inW; x0 += TILE) {
-      const x1 = Math.min(inW, x0 + TILE);
-      const y1 = Math.min(inH, y0 + TILE);
+  const tileW = Math.ceil(inW / Math.ceil(inW / MAX_TILE));
+  const tileH = Math.ceil(inH / Math.ceil(inH / MAX_TILE));
+  for (let y0 = 0; y0 < inH; y0 += tileH) {
+    for (let x0 = 0; x0 < inW; x0 += tileW) {
+      const x1 = Math.min(inW, x0 + tileW);
+      const y1 = Math.min(inH, y0 + tileH);
       const px0 = Math.max(0, x0 - PAD);
       const py0 = Math.max(0, y0 - PAD);
       const px1 = Math.min(inW, x1 + PAD);
