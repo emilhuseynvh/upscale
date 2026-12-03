@@ -213,6 +213,55 @@ html {
   100% { transform: rotate(215deg) translateX(-640px); opacity: 0; }
 }
 
+/* Old price: struck out by a red line that draws itself */
+.was {
+  position: relative;
+  display: inline-block;
+  color: var(--color-faint);
+}
+.was::after {
+  content: "";
+  position: absolute;
+  left: -6%;
+  right: -6%;
+  top: 50%;
+  height: max(2px, 0.07em);
+  border-radius: 9999px;
+  background: #f43f5e;
+  box-shadow: 0 0 14px rgb(244 63 94 / 0.8);
+  transform: rotate(-9deg) scaleX(0);
+  transform-origin: left;
+  animation: strike 700ms 500ms ease-out forwards;
+}
+@keyframes strike { to { transform: rotate(-9deg) scaleX(1); } }
+
+.badge-off {
+  display: inline-flex;
+  align-items: center;
+  height: 1.75rem;
+  padding: 0 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(90deg, #f43f5e, #f97316);
+  box-shadow: 0 0 24px -4px rgb(244 63 94 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.badge-soft {
+  display: inline-flex;
+  align-items: center;
+  height: 1.75rem;
+  padding: 0 0.7rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #a7f3d0;
+  background: rgb(16 185 129 / 0.12);
+  border: 1px solid rgb(16 185 129 / 0.35);
+}
+@keyframes bar-in { from { transform: translateY(140%); } to { transform: none; } }
+.bar-in { animation: bar-in 400ms ease-out both; }
+
 .compare-range {
   -webkit-appearance: none;
   appearance: none;

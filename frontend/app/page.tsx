@@ -1,7 +1,7 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { MotionConfig } from "motion/react";
-import { ArrowRight, AudioLines, Check, LogOut, MonitorPlay, Smartphone, Sun, Timer, Upload, Wand, type LucideIcon } from "lucide-react";
+import { ArrowRight, AudioLines, Check, LogOut, X, MonitorPlay, Smartphone, Sun, Timer, Upload, Wand, type LucideIcon } from "lucide-react";
 import { readLocalMeta } from "../lib/browserUpscale";
 import { strings, detectLang, formatDuration, type Lang } from "../lib/i18n";
 import { AppIcon, Bar, Compare, Countdown, Glow, LangToggle, Logo, Loop, Meteors, NavLinks, TextGenerate, useOfferCountdown } from "./ui";
@@ -84,6 +84,8 @@ export default function Home() {
   const [downloading, setDownloading] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
+  const [barOn, setBarOn] = useState(false);
+  const [barClosed, setBarClosed] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
@@ -99,6 +101,23 @@ export default function Home() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  // The floating offer bar shows once the hero is scrolled past and steps aside while a buy button is on screen.
+  useEffect(() => {
+    if (!ready) return;
+    const update = () => {
+      const blocks = [document.getElementById("offer"), document.getElementById("cta")];
+      const inView = blocks.some((el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.top < innerHeight * 0.75 && r.bottom > innerHeight * 0.25;
+      });
+      setBarOn(scrollY > 520 && !inView);
+    };
+    update();
+    addEventListener("scroll", update, { passive: true });
+    return () => removeEventListener("scroll", update);
+  }, [ready]);
 
   function changeLang(l: Lang) {
     setLang(l);
@@ -303,6 +322,9 @@ export default function Home() {
   const pack = billing?.pack || DEFAULT_PACK;
   const price = money(pack.price, pack.currency);
   const off = Math.round((1 - pack.price / pack.oldPrice) * 100);
+  const oldPrice = money(pack.oldPrice, pack.currency);
+  const saved = money(pack.oldPrice - pack.price, pack.currency);
+  const each = money(pack.price / pack.credits, pack.currency);
   const sizes = picked?.meta ? tiktokSize(picked.meta.width, picked.meta.height) : null;
   const nav = [
     { label: t.navExamples, href: "#examples" },
@@ -324,6 +346,9 @@ export default function Home() {
   ];
   const offerOn = offerLeft !== null && offerLeft > 0;
   const wrap = "max-w-[1120px] mx-auto px-4 md:px-8";
+
+  const clock = offerOn ? `${String(Math.floor(offerLeft / 60)).padStart(2, "0")}:${String(offerLeft % 60).padStart(2, "0")}` : "";
+  const onBuy = token ? buy : () => goAuth("register");
 
   const buyButton = (className: string) => (
     <button onClick={token ? buy : () => goAuth("register")} disabled={buying} className={`btn btn-primary ${className}`}>
@@ -360,9 +385,9 @@ export default function Home() {
           <div className={`${wrap} relative pt-28 md:pt-40 pb-16 md:pb-24 grid gap-12 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-14 items-center`}>
             <div>
               <a href="#offer" className="pill">
-                <span className="inline-flex items-center h-6 px-2 rounded-full bg-blue text-white font-medium">−{off}%</span>
-                <span>{t.priceVideos(pack.credits)} · {price}</span>
-                {offerOn && <span className="font-mono text-white tabular-nums">{String(Math.floor(offerLeft / 60)).padStart(2, "0")}:{String(offerLeft % 60).padStart(2, "0")}</span>}
+                <span className="badge-off !h-6 !text-xs">−{off}%</span>
+                <span>{t.offerLead}</span>
+                {offerOn && <span className="font-mono text-white tabular-nums">{clock}</span>}
                 <ArrowRight size={13} />
               </a>
               <h1 className="display mt-6 max-w-[14ch]"><TextGenerate text={t.heroTitle} /></h1>
@@ -372,8 +397,18 @@ export default function Home() {
                   <li key={f} className="inline-flex items-center gap-1.5"><Check size={15} className="text-accent" />{f}</li>
                 ))}
               </ul>
-              <div className="hidden lg:flex gap-3 mt-9">
-                <button onClick={() => (token ? fileRef.current?.click() : goAuth("register"))} className="btn btn-primary h-11 px-5">{t.start}<ArrowRight size={15} /></button>
+              <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-4">
+                <div className="flex items-baseline gap-3">
+                  <span className="stat was text-2xl md:text-3xl">{oldPrice}</span>
+                  <span className="stat text-white text-5xl md:text-6xl">{price}</span>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <span className="flex items-center gap-2"><span className="badge-off">−{off}%</span><span className="text-sm text-fg">{t.priceVideos(pack.credits)}</span></span>
+                  <span className="text-xs text-dim">{t.perVideo(each)} · {t.save(saved)}</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-3 mt-7">
+                <button onClick={onBuy} disabled={buying} className="btn btn-primary h-11 px-5">{t.priceBuy(pack.credits, price)}<ArrowRight size={15} /></button>
                 <a href="#examples" className="btn btn-quiet h-11 px-5">{t.navExamples}</a>
               </div>
             </div>
@@ -482,6 +517,13 @@ export default function Home() {
                 </div>
               </div>
 
+              <a href="#offer" className="mt-3 flex items-center justify-center gap-2 text-sm text-dim hover:text-white transition-colors">
+                <span>{t.priceVideos(pack.credits)}</span>
+                <span className="font-mono was">{oldPrice}</span>
+                <span className="font-mono text-white font-medium">{price}</span>
+                <span className="badge-off !h-5 !px-2 !text-[11px]">−{off}%</span>
+              </a>
+
               {error && (
                 <div className="mt-3 flex justify-between items-start gap-3 rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm" role="alert">
                   <span>{error}</span>
@@ -508,19 +550,24 @@ export default function Home() {
             <div className="absolute inset-0 bg-grid" aria-hidden="true" />
             <Meteors />
             <div className="relative">
-              <span className="pill !pl-3">{t.offerLead}</span>
-              <div className="mt-8 flex flex-wrap items-end justify-center gap-x-10 gap-y-8 md:gap-x-16">
+              <span className="badge-off !h-8 !px-4 !text-sm">{t.offerLead} · −{off}%</span>
+              <div className="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-6 md:gap-x-12">
                 <div>
-                  <p className="stat grad-color text-[5rem] md:text-[8.5rem]">−{off}<span className="text-[0.55em]">%</span></p>
-                  <p className="label mt-4">{t.priceOff(off).replace(/^\d+%\s*/, "")}</p>
+                  <p className="stat was text-[2.75rem] md:text-[5rem]">{oldPrice}</p>
+                  <p className="label mt-4">{t.wasPrice}</p>
                 </div>
+                <ArrowRight className="hidden sm:block text-faint shrink-0" size={40} strokeWidth={1.5} aria-hidden="true" />
                 <div>
-                  <p className="stat text-white text-[5rem] md:text-[8.5rem]">{price}</p>
-                  <p className="label mt-4">{t.priceVideos(pack.credits)} · <span className="line-through">{money(pack.oldPrice, pack.currency)}</span></p>
+                  <p className="stat grad-color text-[5.5rem] md:text-[10rem]">{price}</p>
+                  <p className="label mt-4 !text-white">{t.nowPrice} · {t.priceVideos(pack.credits)}</p>
                 </div>
               </div>
+              <div className="mt-8 flex flex-wrap justify-center gap-2">
+                <span className="badge-soft">{t.save(saved)}</span>
+                <span className="badge-soft">{t.perVideo(each)}</span>
+              </div>
               {offerOn && (
-                <div className="mt-12 flex flex-col items-center">
+                <div className="mt-10 flex flex-col items-center">
                   <span className="text-[2.5rem] md:text-[3.5rem] text-white"><Countdown seconds={offerLeft} boxed /></span>
                   <span className="label mt-4">{t.offerEnds}</span>
                 </div>
@@ -536,7 +583,10 @@ export default function Home() {
             <span className="label">240p → 1080p</span>
             <h2 className="heading text-balance mt-4">{t.compareTitle}</h2>
             <p className="lead mt-5 max-w-[46ch]">{t.compareNote}</p>
-            <a href="#top" className="btn btn-white h-11 px-5 mt-8">{t.start}<ArrowRight size={15} /></a>
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <a href="#top" className="btn btn-white h-11 px-5">{t.start}<ArrowRight size={15} /></a>
+              <span className="text-sm text-dim">{t.priceVideos(pack.credits)} <span className="font-mono was mx-1">{oldPrice}</span> <span className="font-mono text-white font-medium">{price}</span></span>
+            </div>
           </div>
           <div className="relative max-w-[340px] w-full mx-auto">
             <div className="absolute -inset-10 rounded-full bg-blue-600/20 blur-[80px]" aria-hidden="true" />
@@ -580,7 +630,41 @@ export default function Home() {
             ))}
           </div>
         </section>
+
+        <section id="cta" className={`${wrap} pb-16 md:pb-24`}>
+          <Glow className="card px-6 py-10 md:px-12 md:py-14 flex flex-col md:flex-row md:items-center gap-8">
+            <span className="absolute inset-0 bg-dots -z-10" aria-hidden="true" />
+            <div className="flex-1">
+              <h2 className="heading !text-[1.6rem] md:!text-[2.25rem] text-balance">{t.ctaTitle}</h2>
+              <p className="text-dim mt-3 max-w-[48ch]">{t.priceNote}</p>
+            </div>
+            <div className="shrink-0 md:text-right">
+              <div className="flex items-baseline md:justify-end gap-3">
+                <span className="stat was text-2xl">{oldPrice}</span>
+                <span className="stat text-white text-5xl">{price}</span>
+                <span className="badge-off self-center">−{off}%</span>
+              </div>
+              <p className="text-xs text-dim mt-2">{t.priceVideos(pack.credits)} · {t.perVideo(each)}{offerOn && <> · <span className="font-mono text-white">{clock}</span></>}</p>
+              {buyButton("h-11 px-6 mt-5 w-full md:w-auto")}
+            </div>
+          </Glow>
+        </section>
       </main>
+
+      {barOn && !barClosed && offerOn && (
+        <div className="bar-in fixed bottom-3 inset-x-0 z-40 px-3 pointer-events-none">
+          <div className="pointer-events-auto max-w-[560px] mx-auto h-14 pl-3 pr-2 flex items-center gap-3 rounded-2xl border border-line-strong bg-black/75 backdrop-blur-xl shadow-[0_8px_40px_rgb(0_0_0/0.7),0_0_40px_-12px_rgb(244_63_94/0.6)]">
+            <span className="badge-off shrink-0">−{off}%</span>
+            <span className="flex items-baseline gap-2 min-w-0">
+              <span className="font-mono text-sm was hidden sm:inline-block">{oldPrice}</span>
+              <span className="font-mono text-white font-medium">{price}</span>
+              <span className="font-mono text-sm text-dim tabular-nums">{clock}</span>
+            </span>
+            <button onClick={onBuy} disabled={buying} className="btn btn-primary h-9 px-3.5 ml-auto">{t.buyShort}</button>
+            <button onClick={() => setBarClosed(true)} aria-label={t.close} className="btn h-9 w-8 px-0 text-faint hover:text-white"><X size={15} /></button>
+          </div>
+        </div>
+      )}
 
       <footer className="relative border-t border-line overflow-hidden">
         <div className={`${wrap} py-8 flex items-center justify-between text-sm text-faint`}>
