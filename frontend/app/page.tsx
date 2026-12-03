@@ -1,9 +1,10 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
-import { AudioLines, Check, LogOut, MonitorPlay, Smartphone, Sun, Timer, Upload, Wand, type LucideIcon } from "lucide-react";
+import { MotionConfig } from "motion/react";
+import { ArrowRight, AudioLines, Check, LogOut, MonitorPlay, Smartphone, Sun, Timer, Upload, Wand, type LucideIcon } from "lucide-react";
 import { readLocalMeta } from "../lib/browserUpscale";
 import { strings, detectLang, formatDuration, type Lang } from "../lib/i18n";
-import { AppIcon, Bar, Compare, Countdown, LangToggle, Logo, Loop, useOfferCountdown } from "./ui";
+import { AppIcon, Bar, Compare, Countdown, Glow, LangToggle, Logo, Loop, Meteors, NavLinks, TextGenerate, useOfferCountdown } from "./ui";
 import { Videos, formatSize, type Job } from "./videos";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
@@ -82,6 +83,7 @@ export default function Home() {
   const [dragging, setDragging] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
+  const [focused, setFocused] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
@@ -307,19 +309,21 @@ export default function Home() {
     ...(token ? [{ label: t.navVideos, href: "#videos" }] : []),
     { label: t.navPrice, href: "#offer" },
   ];
-  const features: [LucideIcon, string, string][] = [
-    [Timer, t.feat1, t.feat1d],
-    [Smartphone, t.feat2, t.feat2d],
-    [MonitorPlay, t.feat3, t.feat3d],
-    [Sun, t.feat4, t.feat4d],
-    [Wand, t.feat5, t.feat5d],
-    [AudioLines, t.feat6, t.feat6d],
+  const features: [LucideIcon, string, string, string, string][] = [
+    [Timer, "text-blue-400", "md:col-span-2", t.feat1, t.feat1d],
+    [Smartphone, "text-emerald-400", "", t.feat2, t.feat2d],
+    [MonitorPlay, "text-violet-400", "", t.feat3, t.feat3d],
+    [Sun, "text-amber-400", "md:col-span-2", t.feat4, t.feat4d],
+    [Wand, "text-cyan-300", "md:col-span-2", t.feat5, t.feat5d],
+    [AudioLines, "text-pink-400", "", t.feat6, t.feat6d],
   ];
   const examples = [
     { id: "city", title: t.ex1, desc: t.ex1d },
     { id: "flower", title: t.ex2, desc: t.ex2d },
     { id: "style", title: t.ex3, desc: t.ex3d },
   ];
+  const offerOn = offerLeft !== null && offerLeft > 0;
+  const wrap = "max-w-[1120px] mx-auto px-4 md:px-8";
 
   const buyButton = (className: string) => (
     <button onClick={token ? buy : () => goAuth("register")} disabled={buying} className={`btn btn-primary ${className}`}>
@@ -328,217 +332,264 @@ export default function Home() {
   );
 
   return (
-    <div className="min-h-dvh" id="top">
-      <header className="sticky top-0 z-40 bg-canvas/90 backdrop-blur-md border-b border-line">
-        <div className="max-w-[1180px] mx-auto px-4 md:px-8 h-16 flex items-center gap-6">
-          <a href="#top" aria-label="Miqyas"><Logo /></a>
-          <nav className="hidden md:flex items-center gap-1 text-sm">
-            {nav.map((n) => (
-              <a key={n.href} href={n.href} className="px-3 h-9 inline-flex items-center rounded-full font-semibold text-accent hover:bg-raised transition-colors">{n.label}</a>
-            ))}
-          </nav>
+    <MotionConfig reducedMotion="user">
+    <div className="min-h-dvh overflow-x-clip" id="top">
+      <header className="fixed top-3 inset-x-0 z-40 px-3">
+        <div className="max-w-[920px] mx-auto h-14 pl-4 pr-2.5 flex items-center gap-4 rounded-2xl border border-line bg-black/60 backdrop-blur-xl shadow-[0_8px_32px_rgb(0_0_0/0.6),inset_0_1px_0_rgb(255_255_255/0.06)]">
+          <a href="#top" aria-label="Miqyas"><Logo size={26} /></a>
+          <NavLinks items={nav} />
           <div className="ml-auto flex items-center gap-2">
-            {token && billing?.enabled && <span className="hidden sm:inline text-sm text-dim tabular-nums mr-1">{t.balance(billing.credits)}</span>}
+            {token && billing?.enabled && <span className="hidden sm:inline text-xs text-dim tabular-nums mr-1">{t.balance(billing.credits)}</span>}
             <LangToggle lang={lang} onChange={changeLang} />
             {token ? (
-              <a href="#offer" className="btn btn-primary h-9 px-4 text-xs hidden sm:inline-flex">-{off}%</a>
+              <button onClick={logout} aria-label={t.logout} title={t.logout} className="btn btn-quiet h-8 w-8 px-0"><LogOut size={15} /></button>
             ) : (
               <>
-                <button onClick={() => goAuth("login")} className="btn btn-quiet h-9 px-4 text-xs hidden sm:inline-flex">{t.login}</button>
-                <button onClick={() => goAuth("register")} className="btn btn-primary h-9 px-4 text-xs">{t.register}</button>
+                <button onClick={() => goAuth("login")} className="hidden sm:inline-flex btn h-8 px-3 text-dim hover:text-white">{t.login}</button>
+                <button onClick={() => goAuth("register")} className="btn btn-primary h-8 px-3 text-xs">{t.register}</button>
               </>
             )}
-            {token && <button onClick={logout} aria-label={t.logout} title={t.logout} className="btn h-9 w-9 px-0 text-dim hover:text-primary hover:bg-raised"><LogOut size={16} /></button>}
           </div>
         </div>
       </header>
 
-      <main className="max-w-[1180px] mx-auto px-4 md:px-8 pt-6 pb-20">
-        <section id="offer" className="relative overflow-hidden rounded-xl bg-surface text-accent scroll-mt-20">
-          <div className="promo-pop grid gap-6 md:grid-cols-[auto_1fr] md:items-center px-5 py-8 md:px-12 md:py-12">
-            <div className="justify-self-center md:justify-self-start">
-              <div className="mark font-bold leading-none text-[5rem] md:text-[8.5rem] px-[0.16em] py-[0.08em] rounded-xl tabular-nums">-{off}%</div>
-            </div>
-            <div className="text-center md:text-left md:pl-6">
-              <p className="text-base md:text-xl font-semibold">{t.offerLead}</p>
-              <p className="mt-2 display !text-accent">
-                {t.offerFor(pack.credits)} <span className="mark bg-white !text-primary">{price}</span>
-              </p>
-              <p className="mt-2 text-base md:text-xl">
-                <span className="line-through decoration-2">{money(pack.oldPrice, pack.currency)}</span> {t.offerInstead}
-              </p>
-              {offerLeft !== null && offerLeft > 0 && (
-                <p className="mt-5 text-xl md:text-[2rem] font-bold flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-2">
-                  <span>{t.offerEnds}</span>
-                  <Countdown seconds={offerLeft} />
-                </p>
-              )}
-              <div className="mt-6 flex flex-wrap items-center justify-center md:justify-start gap-x-4 gap-y-3">
-                {buyButton("h-12 px-8 text-base")}
-                <span className="text-sm flex items-center gap-1.5 text-left"><Check size={16} className="shrink-0" />{t.priceNote}</span>
+      <main>
+        <section className="relative">
+          <div className="absolute inset-0 bg-grid" aria-hidden="true" />
+          <div className="spotlight" aria-hidden="true" />
+          <div className={`${wrap} relative pt-28 md:pt-40 pb-16 md:pb-24 grid gap-12 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-14 items-center`}>
+            <div>
+              <a href="#offer" className="pill">
+                <span className="inline-flex items-center h-6 px-2 rounded-full bg-blue text-white font-medium">−{off}%</span>
+                <span>{t.priceVideos(pack.credits)} · {price}</span>
+                {offerOn && <span className="font-mono text-white tabular-nums">{String(Math.floor(offerLeft / 60)).padStart(2, "0")}:{String(offerLeft % 60).padStart(2, "0")}</span>}
+                <ArrowRight size={13} />
+              </a>
+              <h1 className="display mt-6 max-w-[14ch]"><TextGenerate text={t.heroTitle} /></h1>
+              <p className="lead mt-5 max-w-[44ch]">{t.heroSub}</p>
+              <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm text-fg">
+                {[t.feat1, t.feat2, t.feat3].map((f) => (
+                  <li key={f} className="inline-flex items-center gap-1.5"><Check size={15} className="text-accent" />{f}</li>
+                ))}
+              </ul>
+              <div className="hidden lg:flex gap-3 mt-9">
+                <button onClick={() => (token ? fileRef.current?.click() : goAuth("register"))} className="btn btn-primary h-11 px-5">{t.start}<ArrowRight size={15} /></button>
+                <a href="#examples" className="btn btn-quiet h-11 px-5">{t.navExamples}</a>
               </div>
             </div>
-          </div>
-        </section>
 
-        <section className="grid gap-8 lg:grid-cols-[1fr_340px] lg:gap-16 items-start mt-16">
-          <div>
-            <h1 className="display text-balance">{t.heroTitle}</h1>
-            <p className="text-lg md:text-xl leading-[1.4] mt-4 max-w-[52ch]">{t.heroSub}</p>
-
-            <div className="panel p-3 mt-8">
-              {!token ? (
-                <form onSubmit={handleAuth} id="auth" className="p-2 scroll-mt-24">
-                  <p className="text-xl font-bold text-primary mb-4">{t.authLead}</p>
-                  <div className="flex mb-3 bg-raised border border-line rounded-full p-0.5">
-                    {(["login", "register"] as const).map((m) => (
-                      <button
-                        key={m} type="button" aria-pressed={authMode === m}
-                        onClick={() => { setAuthMode(m); setAuthError(""); }}
-                        className={`flex-1 h-10 rounded-full text-sm font-semibold transition-colors ${authMode === m ? "bg-primary text-on-primary" : "text-dim hover:text-primary"}`}
-                      >{m === "login" ? t.login : t.register}</button>
-                    ))}
-                  </div>
-                  <div className="space-y-2.5">
-                    {authMode === "register" && (
-                      <input type="text" placeholder={t.name} aria-label={t.name} value={name} required autoComplete="name" onChange={(e) => setName(e.target.value)} className="field" />
-                    )}
-                    <input id="auth-email" type="email" placeholder={t.email} aria-label={t.email} value={email} required autoComplete="email" onChange={(e) => setEmail(e.target.value)} className="field" />
-                    <input
-                      type="password" placeholder={t.password} aria-label={t.password} value={password} required
-                      minLength={authMode === "register" ? 8 : undefined}
-                      autoComplete={authMode === "register" ? "new-password" : "current-password"}
-                      onChange={(e) => setPassword(e.target.value)} className="field"
-                    />
-                  </div>
-                  {authMode === "register" && <p className="text-faint text-xs mt-2">{t.passwordHint}</p>}
-                  {authError && <p className="text-bad text-sm mt-3" role="alert">{authError}</p>}
-                  <button type="submit" disabled={authBusy} className="btn btn-primary w-full h-12 mt-4 text-base">
-                    {authMode === "login" ? t.login : t.register}
-                  </button>
-                </form>
-              ) : (
-                <>
-                  <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
-
-                  {!uploading && !picked && (
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-                      onDragLeave={() => setDragging(false)}
-                      onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
-                      className={`w-full rounded-lg border-2 border-dashed py-12 px-4 text-center transition-colors ${dragging ? "border-accent bg-surface" : "border-line-strong hover:bg-raised"}`}
-                    >
-                      <span className="btn btn-primary h-12 px-8 text-base pointer-events-none"><Upload size={17} />{t.dropTitle}</span>
-                      <span className="block text-faint text-sm mt-4">{t.dropHint}</span>
+            <div>
+              <div className="beam rounded-2xl bg-panel border border-line shadow-[0_24px_80px_-20px_rgb(59_130_246/0.35)]">
+                <div className="flex items-center gap-1.5 h-10 px-4 border-b border-line">
+                  <span className="w-2.5 h-2.5 rounded-full bg-neutral-700" /><span className="w-2.5 h-2.5 rounded-full bg-neutral-700" /><span className="w-2.5 h-2.5 rounded-full bg-neutral-700" />
+                  <span className="ml-2 text-xs text-faint font-mono">miqyas.site</span>
+                </div>
+                <div className="p-4">
+                {!token ? (
+                  <form onSubmit={handleAuth} id="auth" className="scroll-mt-28">
+                    <p className="text-lg font-semibold text-primary mb-4">{t.authLead}</p>
+                    <div className="flex mb-3 bg-raised border border-line rounded-lg p-0.5">
+                      {(["login", "register"] as const).map((m) => (
+                        <button
+                          key={m} type="button" aria-pressed={authMode === m}
+                          onClick={() => { setAuthMode(m); setAuthError(""); }}
+                          className={`flex-1 h-9 rounded-md text-sm font-medium transition-colors ${authMode === m ? "bg-hover text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]" : "text-dim hover:text-white"}`}
+                        >{m === "login" ? t.login : t.register}</button>
+                      ))}
+                    </div>
+                    <div className="space-y-2.5">
+                      {authMode === "register" && (
+                        <input type="text" placeholder={t.name} aria-label={t.name} value={name} required autoComplete="name" onChange={(e) => setName(e.target.value)} className="field" />
+                      )}
+                      <input id="auth-email" type="email" placeholder={t.email} aria-label={t.email} value={email} required autoComplete="email" onChange={(e) => setEmail(e.target.value)} className="field" />
+                      <input
+                        type="password" placeholder={t.password} aria-label={t.password} value={password} required
+                        minLength={authMode === "register" ? 8 : undefined}
+                        autoComplete={authMode === "register" ? "new-password" : "current-password"}
+                        onChange={(e) => setPassword(e.target.value)} className="field"
+                      />
+                    </div>
+                    {authMode === "register" && <p className="text-faint text-xs mt-2">{t.passwordHint}</p>}
+                    {authError && <p className="text-bad text-sm mt-3" role="alert">{authError}</p>}
+                    <button type="submit" disabled={authBusy} className="btn btn-primary w-full h-11 mt-4">
+                      {authMode === "login" ? t.login : t.register}<ArrowRight size={15} />
                     </button>
-                  )}
+                  </form>
+                ) : (
+                  <>
+                    <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
 
-                  {!uploading && picked && (
-                    <div className="p-2">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start gap-3 min-w-0">
-                          <AppIcon tile="tiktok" size={40} />
-                          <div className="min-w-0">
-                            <p className="font-semibold text-primary truncate">{picked.file.name}</p>
-                            <p className="text-faint text-sm mt-0.5">
-                              {[formatSize(picked.file.size), picked.reading ? t.reading : picked.meta ? formatDuration(t, picked.meta.duration) : ""].filter(Boolean).join(", ")}
-                            </p>
+                    {!uploading && !picked && (
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                        onDragLeave={() => setDragging(false)}
+                        onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
+                        className={`group relative w-full overflow-hidden rounded-xl border border-dashed py-12 px-4 text-center transition-colors ${dragging ? "border-blue bg-blue/10" : "border-line-strong hover:bg-white/[0.03]"}`}
+                      >
+                        <span className="absolute inset-0 bg-dots" aria-hidden="true" />
+                        <span className="relative mx-auto flex items-center justify-center w-14 h-14 rounded-xl border border-line bg-raised text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.1)] transition-transform group-hover:-translate-y-1"><Upload size={22} /></span>
+                        <span className="relative block text-primary font-medium mt-4">{t.dropTitle}</span>
+                        <span className="relative block text-faint text-sm mt-1">{t.dropHint}</span>
+                      </button>
+                    )}
+
+                    {!uploading && picked && (
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <AppIcon tile="tiktok" size={40} />
+                            <div className="min-w-0">
+                              <p className="font-medium text-primary truncate">{picked.file.name}</p>
+                              <p className="text-faint text-sm mt-0.5">
+                                {[formatSize(picked.file.size), picked.reading ? t.reading : picked.meta ? formatDuration(t, picked.meta.duration) : ""].filter(Boolean).join(", ")}
+                              </p>
+                            </div>
                           </div>
+                          <button onClick={() => fileRef.current?.click()} className="btn btn-quiet h-8 px-3 text-xs">{t.chooseOther}</button>
                         </div>
-                        <button onClick={() => fileRef.current?.click()} className="btn btn-quiet h-8 px-3 text-xs">{t.chooseOther}</button>
-                      </div>
 
-                      {sizes && picked.meta && (
-                        <div className="mt-4 flex items-center justify-between gap-3 bg-raised rounded-lg px-4 py-3 tabular-nums text-sm">
-                          <span className="text-dim">{picked.meta.width}×{picked.meta.height}</span>
-                          <span className="h-px flex-1 bg-line-strong" aria-hidden="true" />
-                          <span className="font-bold text-primary">{sizes.outW}×{sizes.outH}</span>
+                        {sizes && picked.meta && (
+                          <div className="mt-4 flex items-center justify-between gap-3 bg-raised border border-line rounded-lg px-4 py-3 font-mono tabular-nums text-sm">
+                            <span className="text-dim">{picked.meta.width}×{picked.meta.height}</span>
+                            <span className="h-px flex-1 bg-linear-to-r from-line-strong to-blue" aria-hidden="true" />
+                            <span className="font-medium text-accent">{sizes.outW}×{sizes.outH}</span>
+                          </div>
+                        )}
+
+                        {pickedError && <p className="text-bad text-sm mt-4" role="alert">{pickedError}</p>}
+                        {!pickedError && outOfCredits && <p className="text-warn text-sm mt-4">{t.noCredits}</p>}
+
+                        {outOfCredits ? buyButton("w-full h-11 mt-5") : (
+                          <button onClick={start} disabled={picked.reading || !!pickedError} className="btn btn-primary w-full h-11 mt-5">{t.start}<ArrowRight size={15} /></button>
+                        )}
+                      </div>
+                    )}
+
+                    {uploading && (
+                      <div aria-live="polite">
+                        <div className="flex items-end justify-between gap-3">
+                          <span className="text-dim text-sm pb-1.5">{t.stepUpload}</span>
+                          <span className="stat text-5xl text-primary">{uploadPct}<span className="text-2xl text-faint">%</span></span>
                         </div>
-                      )}
-
-                      {pickedError && <p className="text-bad text-sm mt-4" role="alert">{pickedError}</p>}
-                      {!pickedError && outOfCredits && <p className="text-warn text-sm mt-4">{t.noCredits}</p>}
-
-                      {outOfCredits ? buyButton("w-full h-12 mt-5 text-base") : (
-                        <button onClick={start} disabled={picked.reading || !!pickedError} className="btn btn-primary w-full h-12 mt-5 text-base">{t.start}</button>
-                      )}
-                    </div>
-                  )}
-
-                  {uploading && (
-                    <div className="p-3" aria-live="polite">
-                      <div className="flex items-end justify-between gap-3">
-                        <span className="text-dim text-sm pb-1.5">{t.stepUpload}</span>
-                        <span className="text-5xl font-bold text-primary tabular-nums leading-none">{uploadPct}<span className="text-2xl text-faint">%</span></span>
+                        <div className="mt-4"><Bar pct={uploadPct ?? 0} /></div>
+                        <p className="text-warn text-sm mt-3">{t.uploadNote}</p>
                       </div>
-                      <div className="mt-4"><Bar pct={uploadPct ?? 0} /></div>
-                      <p className="text-warn text-sm mt-3">{t.uploadNote}</p>
-                    </div>
-                  )}
-                </>
+                    )}
+                  </>
+                )}
+                </div>
+              </div>
+
+              {error && (
+                <div className="mt-3 flex justify-between items-start gap-3 rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm" role="alert">
+                  <span>{error}</span>
+                  <button onClick={() => setError("")} className="text-dim hover:text-white text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
+                </div>
+              )}
+              {notice && (
+                <div className="mt-3 flex justify-between items-start gap-3 rounded-lg border border-blue/40 bg-blue/10 px-4 py-3 text-sm" role="status">
+                  <span>{notice}</span>
+                  <button onClick={() => setNotice("")} className="text-dim hover:text-white text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
+                </div>
               )}
             </div>
-
-            {error && (
-              <div className="mt-3 flex justify-between items-start gap-3 rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-sm" role="alert">
-                <span>{error}</span>
-                <button onClick={() => setError("")} className="text-dim hover:text-fg text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
-              </div>
-            )}
-            {notice && (
-              <div className="mt-3 flex justify-between items-start gap-3 rounded-lg bg-surface text-accent px-4 py-3 text-sm" role="status">
-                <span>{notice}</span>
-                <button onClick={() => setNotice("")} className="text-dim hover:text-fg text-xs whitespace-nowrap pt-0.5">{t.dismiss}</button>
-              </div>
-            )}
-          </div>
-
-          <div className="max-w-[340px] w-full mx-auto">
-            <Compare
-              before="480p" after="1080p" hint={t.compareHint}
-              samples={[{ id: "face", label: t.sampleFace }, { id: "eye", label: t.sampleEye }, { id: "cat", label: t.sampleCat }]}
-            />
-            <p className="text-faint text-xs mt-3">{t.compareNote}</p>
           </div>
         </section>
 
         {token && <Videos jobs={jobs} t={t} api={API} downloading={downloading} onDownload={download} onRemove={remove} />}
 
-        <section className="mt-16">
-          <h2 className="heading mb-6">{t.featTitle}</h2>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-            {features.map(([Icon, title, desc]) => (
-              <div key={title} className="card p-5">
-                <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-surface text-accent"><Icon size={20} strokeWidth={2.2} /></span>
-                <p className="font-bold text-primary mt-5">{title}</p>
-                <p className="text-dim text-sm mt-1">{desc}</p>
+        <section id="offer" className={`${wrap} py-10 md:py-16 scroll-mt-24`}>
+          <div className="relative overflow-hidden rounded-3xl border border-line bg-panel px-5 py-14 md:py-20 text-center">
+            <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[46rem] h-[26rem] rounded-full bg-blue-600/35 blur-[110px]" aria-hidden="true" />
+            <div className="absolute -bottom-48 -left-24 w-[30rem] h-[24rem] rounded-full bg-violet-600/25 blur-[110px]" aria-hidden="true" />
+            <div className="absolute -bottom-48 -right-24 w-[30rem] h-[24rem] rounded-full bg-cyan-500/20 blur-[110px]" aria-hidden="true" />
+            <div className="absolute inset-0 bg-grid" aria-hidden="true" />
+            <Meteors />
+            <div className="relative">
+              <span className="pill !pl-3">{t.offerLead}</span>
+              <div className="mt-8 flex flex-wrap items-end justify-center gap-x-10 gap-y-8 md:gap-x-16">
+                <div>
+                  <p className="stat grad-color text-[5rem] md:text-[8.5rem]">−{off}<span className="text-[0.55em]">%</span></p>
+                  <p className="label mt-4">{t.priceOff(off).replace(/^\d+%\s*/, "")}</p>
+                </div>
+                <div>
+                  <p className="stat text-white text-[5rem] md:text-[8.5rem]">{price}</p>
+                  <p className="label mt-4">{t.priceVideos(pack.credits)} · <span className="line-through">{money(pack.oldPrice, pack.currency)}</span></p>
+                </div>
               </div>
+              {offerOn && (
+                <div className="mt-12 flex flex-col items-center">
+                  <span className="text-[2.5rem] md:text-[3.5rem] text-white"><Countdown seconds={offerLeft} boxed /></span>
+                  <span className="label mt-4">{t.offerEnds}</span>
+                </div>
+              )}
+              <div className="mt-10">{buyButton("h-12 px-7 text-base")}</div>
+              <p className="mt-5 text-sm text-dim max-w-[52ch] mx-auto">{t.priceNote}</p>
+            </div>
+          </div>
+        </section>
+
+        <section className={`${wrap} py-16 md:py-24 grid gap-10 lg:grid-cols-[1fr_340px] lg:gap-20 items-center`}>
+          <div>
+            <span className="label">240p → 1080p</span>
+            <h2 className="heading text-balance mt-4">{t.compareTitle}</h2>
+            <p className="lead mt-5 max-w-[46ch]">{t.compareNote}</p>
+            <a href="#top" className="btn btn-white h-11 px-5 mt-8">{t.start}<ArrowRight size={15} /></a>
+          </div>
+          <div className="relative max-w-[340px] w-full mx-auto">
+            <div className="absolute -inset-10 rounded-full bg-blue-600/20 blur-[80px]" aria-hidden="true" />
+            <div className="relative">
+              <Compare
+                before="240p" after="1080p" hint={t.compareHint}
+                samples={[{ id: "face", label: t.sampleFace }, { id: "eye", label: t.sampleEye }, { id: "cat", label: t.sampleCat }]}
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className={`${wrap} py-16 md:py-24`}>
+          <h2 className="heading text-center mb-10 md:mb-14">{t.featTitle}</h2>
+          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {features.map(([Icon, tone, span, title, desc]) => (
+              <Glow key={title} className={`card p-6 min-h-[11rem] flex flex-col transition-colors ${span}`}>
+                <span className="absolute inset-0 bg-dots -z-10" aria-hidden="true" />
+                <span className={`inline-flex items-center justify-center w-10 h-10 rounded-lg border border-line bg-raised shadow-[inset_0_1px_0_rgb(255_255_255/0.1)] ${tone}`}><Icon size={20} /></span>
+                <p className="text-lg font-semibold text-primary mt-auto pt-8">{title}</p>
+                <p className="text-dim mt-1">{desc}</p>
+              </Glow>
             ))}
           </div>
         </section>
 
-        <section id="examples" className="mt-16 scroll-mt-20">
-          <h2 className="heading mb-6">{t.examplesTitle}</h2>
-          <div className="grid sm:grid-cols-3 gap-3">
+        <section id="examples" className={`${wrap} py-16 md:py-24 scroll-mt-24`}>
+          <h2 className="heading text-center mb-10 md:mb-14">{t.examplesTitle}</h2>
+          <div className="grid sm:grid-cols-3 gap-4" onMouseLeave={() => setFocused(null)}>
             {examples.map((ex) => (
-              <div key={ex.id} className="card overflow-hidden">
-                <Loop src={`/demo/${ex.id}.mp4`} poster={`/demo/${ex.id}.jpg`} className="w-full aspect-[4/5] object-cover bg-raised" />
-                <div className="p-5">
-                  <p className="text-xl font-bold text-primary">{ex.title}</p>
-                  <p className="text-dim mt-1">{ex.desc}</p>
+              <div
+                key={ex.id} onMouseEnter={() => setFocused(ex.id)}
+                className={`relative overflow-hidden rounded-2xl border border-line bg-panel transition-all duration-300 ${focused && focused !== ex.id ? "blur-[3px] scale-[0.98] opacity-70" : ""}`}
+              >
+                <Loop src={`/demo/${ex.id}.mp4`} poster={`/demo/${ex.id}.jpg`} className="w-full aspect-[4/5] object-cover bg-black" />
+                <div className="absolute inset-x-0 bottom-0 p-5 pt-16 bg-linear-to-t from-black via-black/70 to-transparent">
+                  <p className="text-xl font-semibold text-white">{ex.title}</p>
+                  <p className="mt-1 text-sm text-neutral-300">{ex.desc}</p>
                 </div>
               </div>
             ))}
           </div>
         </section>
-
-        <footer className="mt-16 pt-6 border-t border-line flex items-center justify-between text-faint text-xs">
-          <span>Miqyas</span>
-          <span>{t.credit}</span>
-        </footer>
       </main>
+
+      <footer className="relative border-t border-line overflow-hidden">
+        <div className={`${wrap} py-8 flex items-center justify-between text-sm text-faint`}>
+          <Logo size={24} />
+          <span>{t.credit}</span>
+        </div>
+        <p aria-hidden="true" className="select-none text-center font-semibold tracking-[-0.05em] leading-[0.8] text-[26vw] md:text-[18rem] -mb-[0.16em] bg-linear-to-b from-neutral-800 to-transparent bg-clip-text text-transparent">miqyas</p>
+      </footer>
     </div>
+    </MotionConfig>
   );
 }

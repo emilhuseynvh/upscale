@@ -1,42 +1,40 @@
 @import "tailwindcss";
 
-/* Tokens follow the Atlassian design context: near-black primary on white, one navy accent,
-   a light-blue surface, 4px spacing base, pill buttons, 250/500/750ms ease-in-out motion. */
+/* Dark, Aceternity-like system: black canvas, neutral-950 cards with hairline white borders,
+   one blue accent, light effects (spotlight, border beam, meteors, mouse glow) on top. */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
+  --font-sans: var(--font-display), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-stat), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-primary: #101214;
-  --color-on-primary: #ffffff;
-  --color-canvas: #ffffff;
-  --color-panel: #ffffff;
-  --color-raised: #f8f8f8;
-  --color-hover: #eceef1;
-  --color-surface: #cfe1fd;
-  --color-accent: #1c2b42;
-  --color-line: rgb(16 18 20 / 0.14);
-  --color-line-strong: rgb(16 18 20 / 0.32);
-  --color-fg: #292a2e;
-  --color-dim: #4b4d54;
-  --color-faint: #6b6e76;
-  /* Status colours are not part of the measured tokens; they are set at component level. */
-  --color-ok: #1f845a;
-  --color-warn: #a54800;
-  --color-bad: #c9372c;
-  --color-info: #0c66e4;
+  --color-canvas: #000000;
+  --color-panel: #0a0a0a;
+  --color-raised: #141414;
+  --color-hover: #262626;
+  --color-primary: #fafafa;
+  --color-on-primary: #0a0a0a;
+  --color-fg: #e5e5e5;
+  --color-dim: #a3a3a3;
+  --color-faint: #737373;
+  --color-line: rgb(255 255 255 / 0.1);
+  --color-line-strong: rgb(255 255 255 / 0.18);
+  --color-blue: #3b82f6;
+  --color-accent: #60a5fa;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 8px;
-  --radius-xl: 24px;
-
-  --default-transition-duration: 250ms;
-  --default-transition-timing-function: ease-in-out;
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: ease-out;
 }
 
 html {
-  color-scheme: light;
+  color-scheme: dark;
   background: var(--color-canvas);
   scroll-behavior: smooth;
+}
+
+::selection {
+  background: rgb(59 130 246 / 0.4);
 }
 
 :focus-visible {
@@ -46,41 +44,173 @@ html {
 
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 h-11 text-sm font-semibold transition-colors select-none whitespace-nowrap;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 h-10 text-sm font-medium transition-colors select-none whitespace-nowrap;
   }
   .btn-primary {
-    @apply bg-primary text-on-primary hover:bg-accent disabled:bg-hover disabled:text-faint disabled:cursor-not-allowed;
+    @apply text-white bg-linear-to-b from-blue-500 to-blue-600 hover:from-blue-400 hover:to-blue-600 disabled:from-neutral-800 disabled:to-neutral-800 disabled:text-faint disabled:cursor-not-allowed disabled:shadow-none;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 1px #2563eb, 0 8px 24px -8px rgb(59 130 246 / 0.6);
   }
   .btn-quiet {
-    @apply bg-panel text-primary border border-line-strong hover:bg-raised disabled:opacity-50;
+    @apply bg-raised text-fg border border-line hover:bg-hover hover:text-white disabled:opacity-50;
+  }
+  .btn-white {
+    @apply bg-white text-black hover:bg-neutral-200;
   }
   .field {
-    @apply w-full h-12 rounded-md bg-panel border border-line-strong px-4 text-base text-fg placeholder:text-faint transition-colors;
+    @apply w-full h-11 rounded-lg bg-black border border-line px-3.5 text-[15px] text-fg placeholder:text-faint transition-colors;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
   }
   .field:focus {
-    @apply border-accent outline-2 outline-accent -outline-offset-1;
+    @apply border-blue outline-2 outline-blue/40 outline-offset-0;
   }
   .panel {
-    @apply bg-panel border border-line rounded-xl;
+    @apply bg-panel border border-line rounded-2xl;
   }
   .card {
-    @apply bg-panel border border-line rounded-lg;
+    @apply bg-panel border border-line rounded-2xl;
+  }
+  .pill {
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-raised/80 backdrop-blur pl-1 pr-3 h-8 text-xs text-dim transition-colors hover:border-line-strong hover:text-white;
   }
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full bg-white text-primary text-xs font-semibold px-2.5 h-6;
+    @apply inline-flex items-center gap-1 rounded-md bg-white text-black text-xs font-medium px-2 h-6;
   }
   .chip-dark {
-    @apply inline-flex items-center gap-1 rounded-full bg-primary/80 text-white backdrop-blur text-xs font-semibold px-2.5 h-6;
+    @apply inline-flex items-center gap-1 rounded-md bg-black/70 text-white border border-white/15 backdrop-blur text-xs font-medium px-2 h-6;
   }
-  .mark {
-    @apply inline-block px-[0.22em] leading-[1.15] rounded-lg bg-primary text-on-primary;
+  .label {
+    @apply text-xs font-medium uppercase tracking-[0.16em] text-dim;
+  }
+  .stat {
+    @apply font-mono font-medium leading-none tracking-[-0.04em] tabular-nums;
+  }
+  /* Headings fade from white to grey, as on the reference site */
+  .grad-text {
+    @apply bg-linear-to-b from-neutral-50 to-neutral-400 bg-clip-text text-transparent;
+    padding-bottom: 0.08em;
+  }
+  .grad-color {
+    @apply bg-linear-to-r from-cyan-300 via-blue-400 to-violet-400 bg-clip-text text-transparent;
   }
   .display {
-    @apply text-[2rem] md:text-[2.5rem] leading-[1.2] font-bold text-primary;
+    @apply text-[2.5rem] md:text-[4.25rem] leading-[1.08] font-semibold tracking-[-0.03em];
   }
   .heading {
-    @apply text-2xl md:text-[2rem] leading-[1.19] font-bold text-primary;
+    @apply text-[1.9rem] md:text-[3rem] leading-[1.12] font-semibold tracking-[-0.025em] bg-linear-to-b from-neutral-50 to-neutral-400 bg-clip-text text-transparent;
+    padding-bottom: 0.08em;
   }
+  .lead {
+    @apply text-base md:text-lg leading-relaxed text-dim;
+  }
+}
+
+/* Grid and dot backgrounds, faded out towards the edges */
+.bg-grid {
+  background-image: linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 30%, transparent 100%);
+}
+.bg-dots {
+  background-image: radial-gradient(rgb(255 255 255 / 0.14) 1px, transparent 1px);
+  background-size: 18px 18px;
+  mask-image: radial-gradient(ellipse at top right, #000 10%, transparent 70%);
+}
+
+/* Spotlight: a soft cone of light falling across the hero */
+.spotlight {
+  position: absolute;
+  top: -18rem;
+  left: 8%;
+  width: 70rem;
+  height: 22rem;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.22), rgb(147 197 253 / 0.08) 60%, transparent);
+  filter: blur(60px);
+  transform-origin: top left;
+  transform: rotate(32deg);
+  animation: spot 1.8s ease-out both;
+  pointer-events: none;
+}
+@keyframes spot {
+  from { opacity: 0; transform: rotate(32deg) translate(-12%, -30%) scale(0.6); }
+  to { opacity: 1; transform: rotate(32deg); }
+}
+
+/* Border beam: a glow that travels round the edge of a card */
+@property --beam {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+.beam {
+  position: relative;
+}
+.beam::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--beam), transparent 0 68%, #3b82f6 82%, #67e8f9 92%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: beam 6s linear infinite;
+  pointer-events: none;
+}
+@keyframes beam {
+  to { --beam: 360deg; }
+}
+
+/* Card spotlight: a glow that follows the pointer */
+.glow {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 0%), rgb(59 130 246 / 0.2), transparent 60%);
+  opacity: 0;
+  transition: opacity 300ms ease-out;
+  pointer-events: none;
+}
+.glow:hover::before {
+  opacity: 1;
+}
+.glow:hover {
+  border-color: var(--color-line-strong);
+}
+
+.meteor {
+  position: absolute;
+  top: -4%;
+  width: 2px;
+  height: 2px;
+  border-radius: 9999px;
+  background: #cbd5e1;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08);
+  transform: rotate(215deg);
+  opacity: 0;
+  animation: meteor linear infinite;
+}
+.meteor::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 70px;
+  height: 1px;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, #94a3b8, transparent);
+}
+@keyframes meteor {
+  0% { transform: rotate(215deg) translateX(0); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: rotate(215deg) translateX(-640px); opacity: 0; }
 }
 
 .compare-range {
@@ -103,16 +233,17 @@ html {
 }
 
 @keyframes tick { from { transform: translateY(-45%); } to { transform: translateY(0); } }
-@keyframes rise { from { transform: translateY(8px); } to { transform: none; } }
-.digit { display: inline-block; animation: tick 250ms ease-in-out; }
-.promo-pop { animation: rise 500ms ease-in-out; }
-.modal-in { animation: rise 250ms ease-in-out; }
+@keyframes rise { from { transform: translateY(10px) scale(0.985); } to { transform: none; } }
+.digit { display: inline-block; animation: tick 250ms ease-out; }
+.modal-in { animation: rise 250ms ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
+  .meteor { display: none; }
   html {
     scroll-behavior: auto;
   }
